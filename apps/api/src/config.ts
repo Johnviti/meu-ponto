@@ -17,6 +17,11 @@ export interface AppConfig {
   devicePolicy: 'warn' | 'block';
   /** Quantos proxies confiáveis há na frente; sem isto o limite de login enxergaria só o IP do proxy. */
   trustProxy: number;
+  /**
+   * Cabeçalho em que a hospedagem grava o IP do cliente (ex.: cf-connecting-ip). Só use se ela
+   * substituir o valor que vier de fora. null: usa trustProxy.
+   */
+  clientIpHeader: string | null;
   /** Tentativas de login por minuto. */
   loginLimit: { perAccount: number; perIp: number };
   now: () => Date;
@@ -34,13 +39,17 @@ export function loadRootEnv(): void {
   if (existsSync(file)) process.loadEnvFile(file);
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+/** A CLI não emite tokens: dispensa o segredo, que assim não precisa sair do servidor. */
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  { signsTokens = true } = {},
+): AppConfig {
   const production = env.NODE_ENV === 'production';
   const databaseUrl = env.DATABASE_URL || null;
   if (production && !databaseUrl)
     throw new SetupError('Em produção é obrigatório definir DATABASE_URL.');
   // Um PostgreSQL pode ser o de produção mesmo sem NODE_ENV; o segredo não pode ser improvisado.
-  if (databaseUrl && (env.JWT_SECRET ?? '').length < 32)
+  if (signsTokens && databaseUrl && (env.JWT_SECRET ?? '').length < 32)
     throw new SetupError(
       'Com DATABASE_URL é obrigatório definir JWT_SECRET, com 32 ou mais caracteres.',
     );
@@ -56,9 +65,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     host: env.HOST || '127.0.0.1',
     databaseUrl,
     dataDir: databaseUrl ? null : localDir,
-    jwtSecret: env.JWT_SECRET || devSecret(localDir),
+    jwtSecret: env.JWT_SECRET || (signsTokens ? devSecret(localDir) : ''),
     devicePolicy,
     trustProxy: integer(env, 'TRUST_PROXY', 0),
+    clientIpHeader: env.CLIENT_IP_HEADER?.trim().toLowerCase() || null,
     loginLimit: { perAccount: 5, perIp: 30 },
     now: () => new Date(),
   };

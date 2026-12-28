@@ -3,8 +3,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { EVENTS } from '../channels';
 import { systemClock } from '../core/clock';
-import { createCore, type Core } from '../core/core';
-import type { RecoveryNotice } from '../core/database';
+import { createCore, type Core, type Recovery } from '../core/core';
 import { windowIcon } from './icons';
 import { registerIpc } from './ipc';
 import { registerScheme, serveRenderer } from './renderer';
@@ -12,7 +11,13 @@ import { AppTray } from './tray';
 import { lockDown, MainWindow } from './window';
 
 const MINIMIZED_FLAG = '--minimizado';
-const SYNC_INTERVAL_MS = 60_000;
+const SYNC_TICK_MS = 60_000;
+/**
+ * Sem nada para enviar, só busca novidades de vez em quando e com alguém no computador: um banco em
+ * plano gratuito cobra pelo tempo acordado, e cada consulta o acorda.
+ */
+const REFRESH_INTERVAL_MS = 15 * 60_000;
+const IDLE_AFTER_SECONDS = 5 * 60;
 const NETWORK_POLL_MS = 5_000;
 const REMINDER_INTERVAL_MS = 30_000;
 const BACKUP_INTERVAL_MS = 60 * 60_000;
@@ -141,8 +146,16 @@ function start(): void {
     core.listeners.syncState(core.sync.state());
     if (online) void core.sync.request();
   });
+  let lastPeriodicSync = Date.now();
+  const periodicSync = guarded(() => {
+    const waiting = core.sync.state().pendingCount > 0;
+    const stale = Date.now() - lastPeriodicSync >= REFRESH_INTERVAL_MS;
+    if (!waiting && !(stale && powerMonitor.getSystemIdleTime() < IDLE_AFTER_SECONDS)) return;
+    lastPeriodicSync = Date.now();
+    void core.sync.request(false);
+  });
   const timers = [
-    setInterval(() => void core.sync.request(false), SYNC_INTERVAL_MS),
+    setInterval(periodicSync, SYNC_TICK_MS),
     setInterval(watchNetwork, NETWORK_POLL_MS),
     setInterval(remind, REMINDER_INTERVAL_MS),
     setInterval(backup, BACKUP_INTERVAL_MS),
@@ -164,11 +177,14 @@ function start(): void {
   remind();
 }
 
-function warnRecovery({ damagedPath, restoredFrom }: RecoveryNotice): void {
+function warnRecovery({ damagedPath, restoredFrom, recoveredCount }: Recovery): void {
   const detail = [
+    recoveredCount > 0
+      ? `${recoveredCount === 1 ? 'Um registro que ainda não tinha sido enviado foi recuperado' : `${recoveredCount} registros que ainda não tinham sido enviados foram recuperados`} da cópia de cada pessoa.`
+      : '',
     restoredFrom
       ? 'Uma cópia de segurança foi restaurada. Marcações já enviadas ao servidor voltam na próxima sincronização; confira no histórico as mais recentes.'
-      : 'Não havia cópia de segurança. Entre com internet para baixar do servidor as marcações já enviadas.',
+      : 'Entre com internet para baixar do servidor as marcações já enviadas.',
     damagedPath ? `O arquivo danificado foi guardado em:\n${damagedPath}` : '',
   ];
   void dialog.showMessageBox({

@@ -22,7 +22,7 @@ export const PASSWORD = 'senha-de-teste';
 export const TIMEZONE = 'America/Maceio';
 
 /** Uma API com PGlite em memória por arquivo de teste; cada caso cria o próprio usuário. */
-export async function startApi() {
+export async function startApi(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     production: false,
     port: 0,
@@ -33,8 +33,10 @@ export async function startApi() {
     jwtSecret: 'segredo-de-teste',
     devicePolicy: 'warn',
     trustProxy: 0,
+    clientIpHeader: null,
     loginLimit: { perAccount: 5, perIp: 1000 },
     now: () => new Date(),
+    ...overrides,
   };
   const db = await openDatabase(config);
   await migrate(db);

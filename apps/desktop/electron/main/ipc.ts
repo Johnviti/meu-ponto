@@ -1,5 +1,12 @@
 import { eventTypeSchema, referenceSchema } from '@meuponto/shared';
-import { app, dialog, ipcMain, type IpcMainInvokeEvent, type SaveDialogOptions } from 'electron';
+import {
+  app,
+  dialog,
+  ipcMain,
+  shell,
+  type IpcMainInvokeEvent,
+  type SaveDialogOptions,
+} from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -113,6 +120,15 @@ export function registerIpc(
       getState: on(nothing, () => core.sync.state()),
       listItems: on(nothing, () => core.sync.items()),
       syncNow: on(nothing, () => core.sync.syncNow()),
+    },
+    backup: {
+      getState: on(nothing, () => core.localBackup.state()),
+      openFolder: on(nothing, async () => {
+        const problem = await shell.openPath(core.localBackup.folder());
+        if (!problem) return null;
+        console.error(problem);
+        throw new AppFailure('INTERNAL', 'Não foi possível abrir a pasta do backup.');
+      }),
     },
     settings: {
       get: on(nothing, () => core.settings.get()),

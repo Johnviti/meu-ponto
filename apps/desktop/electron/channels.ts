@@ -23,6 +23,7 @@ export const METHODS = {
     'setAccess',
   ],
   sync: ['getState', 'listItems', 'syncNow'],
+  backup: ['getState', 'openFolder'],
   settings: ['get', 'update'],
   app: ['getVersion', 'quit'],
 } as const satisfies { [G in keyof Invocable]: readonly (keyof Invocable[G])[] };

@@ -63,6 +63,7 @@ export class SyncService {
       ? this.store.counts(session.userId)
       : { pendingCount: 0, problemCount: 0 };
     return {
+      internet: this.networkUp(session),
       online: this.networkUp(session) && this.reachable,
       running: this.current !== null,
       ...counts,

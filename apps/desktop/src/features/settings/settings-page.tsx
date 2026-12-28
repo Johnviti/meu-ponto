@@ -10,6 +10,8 @@ import { Switch } from '@/components/ui/switch';
 import { useAction } from '@/hooks/use-action';
 import { useQuery } from '@/hooks/use-query';
 import { useSession } from '@/hooks/use-session';
+import { useSyncState } from '@/hooks/use-sync-state';
+import { plural } from '@/lib/format';
 import { ServerAddress } from './server-address';
 import { useSettings } from './use-settings';
 
@@ -97,6 +99,7 @@ function AccountCard() {
   const { session, setSession } = useSession();
   const { user } = session;
   const version = useQuery(loadVersion);
+  const unsent = useSyncState()?.pendingCount ?? 0;
   const { busy, error, run, clearError } = useAction();
   const [confirm, setConfirm] = useState<'logout' | 'quit' | null>(null);
   const close = () => {
@@ -163,6 +166,17 @@ function AccountCard() {
           onConfirm={() => void run(() => window.meuPonto.app.quit())}
         >
           <p>Os lembretes e a sincronização param até você abrir o Meu Ponto novamente.</p>
+          {unsent > 0 && (
+            <Alert tone="warning">
+              {plural(
+                unsent,
+                'registro ainda não foi enviado',
+                'registros ainda não foram enviados',
+              )}
+              . Continua tudo guardado neste computador: abra o Meu Ponto com internet para
+              sincronizar.
+            </Alert>
+          )}
         </ConfirmDialog>
       )}
     </Card>

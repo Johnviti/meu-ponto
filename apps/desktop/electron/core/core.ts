@@ -1,4 +1,5 @@
 import type { DeviceInfo } from '@meuponto/shared';
+import { join } from 'node:path';
 import type { SyncState } from '../../contract/ipc';
 import { AdjustmentService } from './adjustments';
 import { ApiClient, type FetchLike } from './api-client';
@@ -9,6 +10,7 @@ import { JourneyService } from './journey';
 import { ManagementService } from './management';
 import { migrations as bundled, type Migration } from './migrations';
 import { dueReminders, type Reminder } from './reminders';
+import { PersonalBackup } from './personal-backup';
 import { ReportService } from './reports';
 import { SessionService, type Vault } from './session';
 import { SettingsService } from './settings';
@@ -28,18 +30,32 @@ export interface CoreOptions {
   random?: () => number;
 }
 
+export interface Recovery extends RecoveryNotice {
+  /** Itens não enviados que voltaram das cópias pessoais. */
+  recoveredCount: number;
+}
+
 export type Core = ReturnType<typeof createCore>;
 
 /** Monta os serviços sem tocar em Electron; os testes usam exatamente isto. */
 export function createCore(options: CoreOptions) {
   const { clock } = options;
-  const { db, recovery } = openDatabase({
+  const { db, recovery: databaseRecovery } = openDatabase({
     path: options.dbPath,
     backupDir: options.backupDir,
     migrations: options.migrations ?? bundled,
     now: () => clock.now(),
   });
   const store = new Store(db);
+  const personal = new PersonalBackup(store, join(options.backupDir, 'pessoas'), clock);
+  // Antes da sessão: ela criaria outra identidade para este computador, e o servidor recusaria o
+  // que foi marcado com a anterior.
+  const recoveredCount =
+    databaseRecovery || store.accountIds().length === 0 ? personal.restore() : 0;
+  const recovery: Recovery | null =
+    databaseRecovery || recoveredCount > 0
+      ? { damagedPath: null, restoredFrom: null, ...databaseRecovery, recoveredCount }
+      : null;
   const settings = new SettingsService(store, options.defaultApiUrl);
   const api = new ApiClient(options.fetch);
   const guard = new ClockGuard(clock);
@@ -64,6 +80,7 @@ export function createCore(options: CoreOptions) {
   };
   /** Algo entrou na fila: avisa a tela e envia em segundo plano. */
   const queued = <T>(result: T): T => {
+    personal.flush();
     listeners.dataChanged();
     listeners.syncState(sync.state());
     void sync.request();
@@ -72,7 +89,11 @@ export function createCore(options: CoreOptions) {
 
   store.onReportDataChanged = (userId, from) => reports.invalidate(userId, from);
   sync.onDataChanged = () => listeners.dataChanged();
-  sync.onState = (state) => listeners.syncState(state);
+  store.onRecordsChanged = (userId) => personal.markChanged(userId);
+  sync.onState = (state) => {
+    if (!state.running) personal.flush();
+    listeners.syncState(state);
+  };
   // O próximo pull traz os papéis atuais, e a tela deixa de oferecer o que não pode mais.
   management.onStale = () => void sync.request();
   session.firstPull = (s) => sync.pull(s);
@@ -84,7 +105,7 @@ export function createCore(options: CoreOptions) {
   };
 
   return {
-    recovery: recovery as RecoveryNotice | null,
+    recovery,
     listeners,
     store,
     session,
@@ -132,7 +153,15 @@ export function createCore(options: CoreOptions) {
         needsReauth: active.needsReauth,
       }).filter((r) => store.claimNotification(userId, today, r.key));
     },
-    backup: () => dailyBackup(db, options.backupDir, clock.now()),
+    /** A cópia de quem está usando o app. */
+    localBackup: {
+      state: () => personal.state(session.require().userId),
+      folder: () => personal.folder(session.require().userId),
+    },
+    backup: () => {
+      personal.daily();
+      dailyBackup(db, options.backupDir, clock.now());
+    },
     close: () => {
       sync.stop();
       db.close();

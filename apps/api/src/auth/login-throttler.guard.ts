@@ -4,23 +4,30 @@ import type { Request } from 'express';
 import { ApiException } from '../common/errors.js';
 import type { AppConfig } from '../config.js';
 
-const ip = (req: Record<string, unknown>) => String((req as unknown as Request).ip);
-
 /**
  * Por conta+IP e por IP. Só por conta permitiria a qualquer um travar o login de um colega.
  */
-export const loginThrottlers = ({ loginLimit }: AppConfig): ThrottlerModuleOptions => [
-  {
-    name: 'account',
-    ttl: 60_000,
-    limit: loginLimit.perAccount,
-    getTracker: (req) => {
-      const email: unknown = (req.body as { email?: unknown } | undefined)?.email;
-      return `${ip(req)}|${typeof email === 'string' ? email.trim().toLowerCase().slice(0, 320) : ''}`;
+export const loginThrottlers = ({
+  loginLimit,
+  clientIpHeader,
+}: AppConfig): ThrottlerModuleOptions => {
+  const ip = (raw: Record<string, unknown>) => {
+    const req = raw as unknown as Request;
+    return (clientIpHeader && req.get(clientIpHeader)) || String(req.ip);
+  };
+  return [
+    {
+      name: 'account',
+      ttl: 60_000,
+      limit: loginLimit.perAccount,
+      getTracker: (req) => {
+        const email: unknown = (req.body as { email?: unknown } | undefined)?.email;
+        return `${ip(req)}|${typeof email === 'string' ? email.trim().toLowerCase().slice(0, 320) : ''}`;
+      },
     },
-  },
-  { name: 'ip', ttl: 60_000, limit: loginLimit.perIp, getTracker: ip },
-];
+    { name: 'ip', ttl: 60_000, limit: loginLimit.perIp, getTracker: ip },
+  ];
+};
 
 @Injectable()
 export class LoginThrottlerGuard extends ThrottlerGuard {

@@ -53,17 +53,27 @@ do `DROP TABLE` e recrie índices e gatilhos. `PRAGMA foreign_keys` não tem efe
 
 ## Cópias de segurança
 
-Em `data\backups`, uma por dia (`meu-ponto-AAAA-MM-DD.db`), 7 guardadas. São feitas na abertura e, com o app aberto, na
-virada do dia.
+São duas, em `data\backups`:
 
-Na abertura o app roda `PRAGMA quick_check`. Se o banco estiver corrompido:
+| Cópia                                | Quando                                                                       | Contém                        |
+| ------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------- |
+| `meu-ponto-AAAA-MM-DD.db`            | Uma por dia, 7 guardadas                                                     | O banco inteiro do computador |
+| `pessoas\<id>\ponto-AAAA-MM-DD.json` | Regravada a cada marcação, pedido, assinatura e resposta do servidor; 7 dias | Só o que é daquela pessoa     |
 
-1. o arquivo é renomeado para `meu-ponto-danificado-*.db` e nunca apagado;
-2. a cópia íntegra mais recente é restaurada (sem nenhuma, começa um banco novo);
-3. o colaborador é avisado, e o próximo pull traz de volta o que já estava no servidor.
+A cópia pessoal guarda as marcações, pedidos e assinaturas com a situação de envio de cada um, sem senha nem tokens. Só
+troca de nome quando está inteira no disco e leva um SHA-256, que denuncia arquivo truncado. Se a gravação falhar, a
+marcação continua valendo (ela já está no banco), a tela **Sincronização** avisa e a próxima mudança tenta de novo.
 
-O que foi marcado depois da última cópia e ainda não tinha sido enviado só existe no arquivo danificado. Tente
-recuperá-lo com `sqlite3 arquivo.db .recover`.
+Na abertura o app roda `PRAGMA quick_check`. Se o banco estiver corrompido ou tiver sumido:
+
+1. o arquivo danificado é renomeado para `meu-ponto-danificado-*.db` e nunca apagado;
+2. a cópia diária íntegra mais recente é restaurada (sem nenhuma, começa um banco novo);
+3. o que falta nela volta das cópias pessoais, e o que não tinha sido enviado volta para a fila. O computador mantém a
+   identidade, porque o servidor recusa registros feitos em outro;
+4. o colaborador é avisado, e o próximo pull traz o que já estava no servidor.
+
+As cópias ficam no mesmo disco: não protegem contra perda do computador antes do envio. Por isso o aviso grande enquanto
+houver registro só nele, e a notificação do Windows depois de uma hora.
 
 ## Limites conhecidos
 

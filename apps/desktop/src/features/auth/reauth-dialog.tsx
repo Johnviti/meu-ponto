@@ -3,6 +3,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input } from '@/components/ui/field';
+import { SlowHint } from '@/components/ui/slow-hint';
 import { useToast } from '@/components/ui/toast';
 import { useAction } from '@/hooks/use-action';
 import { useSession } from '@/hooks/use-session';
@@ -49,6 +50,7 @@ export function ReauthDialog({ onClose }: { onClose: () => void }) {
             {error.message}
           </Alert>
         )}
+        {busy && <SlowHint />}
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Agora não

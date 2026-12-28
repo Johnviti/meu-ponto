@@ -21,7 +21,7 @@ export interface ReminderInput {
 /** Até quando o lembrete normal ainda faz sentido; depois disso vira aviso de esquecimento. */
 const GRACE_MINUTES = 15;
 const FORGOTTEN_UNTIL_MINUTES = 240;
-const STALE_ITEM_MS = 24 * 60 * 60_000;
+const STALE_ITEM_MS = 60 * 60_000;
 const PERSISTENT_FAILURES = 10;
 
 const TEXTS: Record<EventType, { title: string; expected: (time: string) => string }> = {
@@ -99,7 +99,7 @@ function pendingReminders({ dashboard, items, needsReauth }: ReminderInput): Rem
       title: 'Sincronização pendente',
       body: needsReauth
         ? 'Entre novamente para enviar suas marcações. Elas estão guardadas neste computador.'
-        : `${waiting.length} ${waiting.length === 1 ? 'item ainda não foi enviado' : 'itens ainda não foram enviados'}. Verifique a conexão.`,
+        : `${waiting.length} ${waiting.length === 1 ? 'registro está' : 'registros estão'} só neste computador. Conecte-se à internet para sincronizar.`,
       route: '/sincronizacao',
     });
 

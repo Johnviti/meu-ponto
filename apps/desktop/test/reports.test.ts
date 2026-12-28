@@ -372,6 +372,7 @@ describe('lembretes', () => {
     h.clock.goTo('2026-12-14T08:20');
     expect(h.core.takeReminders()).toMatchObject([{ title: 'Marcação pendente' }]);
     h.core.journey.punch('clock_in');
+    await h.idle();
     h.clock.goTo('2026-12-14T11:57');
     expect(h.core.takeReminders()).toMatchObject([{ title: 'Hora do almoço' }]);
     expect(h.core.store.entries(ANA)).toHaveLength(1);
@@ -385,6 +386,20 @@ describe('lembretes', () => {
     h.clock.goTo('2026-12-14T07:58');
     h.core.settings.update({ notificationsEnabled: false });
     expect(h.core.takeReminders()).toEqual([]);
+  });
+
+  it('depois de uma hora sem conseguir enviar, pede para conectar à internet', async () => {
+    const h = new Harness('2026-12-14T08:00');
+    h.open();
+    await h.login();
+    h.offline();
+    h.core.journey.punch('clock_in');
+    h.clock.goTo('2026-12-14T08:59');
+    expect(h.core.takeReminders()).toEqual([]);
+    h.clock.goTo('2026-12-14T09:01');
+    const [reminder] = h.core.takeReminders();
+    expect(reminder).toMatchObject({ key: 'sync', route: '/sincronizacao' });
+    expect(reminder!.body).toContain('só neste computador. Conecte-se à internet');
   });
 
   it('avisa do cartão a assinar e de pendência antiga, com a rota certa', async () => {

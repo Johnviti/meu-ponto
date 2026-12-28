@@ -1,0 +1,39 @@
+# Blueprint do Render: Dashboard > New > Blueprint > este repositório. Passo a passo em docs/hospedagem.md.
+services:
+  - type: web
+    name: meu-ponto-api
+    runtime: node
+    plan: free
+    # Neon e Render na mesma região. Não dá para mudar depois de criado.
+    region: virginia
+    branch: main
+    # O Electron não é usado aqui, e com NODE_ENV=production o pnpm pularia o TypeScript.
+    buildCommand: >-
+      npx --yes pnpm@12.31.0 install --frozen-lockfile --prod=false --filter meu-ponto --filter "@meuponto/api..."
+      && npx pnpm@12.31.0 --filter "@meuponto/api..." build
+    startCommand: node apps/api/dist/main.js
+    # Não consulta o banco: o Render chama o tempo todo e manteria o Neon acordado.
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/shared/**
+        - database/remote/**
+        - pnpm-lock.yaml
+        - render.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: 26.15.1
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: ELECTRON_SKIP_BINARY_DOWNLOAD
+        value: '1'
+      - key: JWT_SECRET
+        generateValue: true
+      # O Render pede o valor ao criar o serviço. Nunca escreva aqui.
+      - key: DATABASE_URL
+        sync: false

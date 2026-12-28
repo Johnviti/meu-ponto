@@ -4,6 +4,7 @@ import { DeskIllustration } from '@/components/desk-illustration';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { SlowHint } from '@/components/ui/slow-hint';
 import { ServerAddress } from '@/features/settings/server-address';
 import { useAction } from '@/hooks/use-action';
 import { useSessionQuery } from '@/hooks/use-session';
@@ -79,6 +80,7 @@ export function LoginPage() {
             <Button type="submit" size="lg" className="w-full" loading={busy}>
               {busy ? 'Entrando...' : 'Entrar'}
             </Button>
+            {busy && <SlowHint />}
           </form>
         </div>
         {/* Sem isto, um endereço errado deixaria o colaborador trancado para fora das preferências. */}

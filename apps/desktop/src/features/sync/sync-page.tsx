@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,8 @@ import { useSyncState } from '@/hooks/use-sync-state';
 import type { SyncItem } from '@/lib/api';
 import { formatInstant } from '@/lib/dates';
 import { SYNC_KIND_LABELS, SYNC_LABELS } from '@/lib/labels';
+import { BackupCard } from './backup-card';
+import { Fact } from './fact';
 
 const loadItems = () => window.meuPonto.sync.listItems();
 
@@ -61,11 +63,6 @@ export function SyncPage() {
           ) : (
             sync?.lastError && <Alert tone="warning">{sync.lastError}</Alert>
           )}
-          {sync && !sync.online && (
-            <Alert tone="primary">
-              O envio recomeça sozinho quando a conexão voltar. Nada se perde enquanto isso.
-            </Alert>
-          )}
         </div>
       </Card>
 
@@ -80,16 +77,9 @@ export function SyncPage() {
         )}
         {!!items.data?.length && <ItemsTable items={items.data} timezone={timezone} />}
       </Card>
-    </>
-  );
-}
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="tabular text-xl font-semibold text-navy">{children}</dd>
-    </div>
+      <BackupCard timezone={timezone} />
+    </>
   );
 }
 

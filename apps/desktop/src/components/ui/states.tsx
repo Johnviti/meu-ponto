@@ -3,12 +3,16 @@ import { Inbox, LoaderCircle } from 'lucide-react';
 import type { AppError } from '@/lib/api';
 import { Alert } from './alert';
 import { Button } from './button';
+import { SlowHint } from './slow-hint';
 
 export function Loading({ label = 'Carregando...' }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 py-16 text-muted">
-      <LoaderCircle className="size-5 animate-spin" aria-hidden />
-      {label}
+    <div className="space-y-3 py-16">
+      <div role="status" className="flex items-center justify-center gap-2 text-muted">
+        <LoaderCircle className="size-5 animate-spin" aria-hidden />
+        {label}
+      </div>
+      <SlowHint />
     </div>
   );
 }

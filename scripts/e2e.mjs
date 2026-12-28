@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,8 +184,12 @@ try {
     async () => (await call('clock.getDashboard')).journeyState === 'closed',
   );
   assert.equal((await call('sync.getState')).pendingCount, 3);
+  const warning = page.getByRole('alert').filter({ hasText: /3 registros estão só neste/ });
+  await warning.getByRole('button', { name: 'Tentar agora' }).waitFor();
   await shot('real-offline');
-  step('almoço, retorno e saída registrados offline: 3 pendentes');
+  const copy = await call('backup.getState');
+  assert.deepEqual([copy.unsentCount, copy.failed], [3, false]);
+  step('almoço, retorno e saída registrados offline: 3 pendentes, aviso na tela e cópia pessoal');
 
   await app.close();
   await launch();
@@ -393,6 +397,37 @@ try {
     );
     await shot(name);
   }
+  // O pior caso: sem internet, e o banco local e as cópias dele somem.
+  mode = 'off';
+  const lost = 'Registro feito antes de perder o banco local';
+  await call('adjustments.create', { kind: 'justification', workDate, reason: lost });
+  await app.close();
+  const data = join(temp, 'user', 'data');
+  for (const suffix of ['', '-wal', '-shm'])
+    rmSync(join(data, `meu-ponto.db${suffix}`), { force: true });
+  for (const name of readdirSync(join(data, 'backups')))
+    if (name.endsWith('.db')) rmSync(join(data, 'backups', name));
+  const people = readdirSync(join(data, 'backups', 'pessoas'));
+  assert.equal(people.length, 3, 'uma pasta para cada pessoa que usou o computador');
+  for (const person of people)
+    for (const name of readdirSync(join(data, 'backups', 'pessoas', person)))
+      assert.doesNotMatch(
+        readFileSync(join(data, 'backups', 'pessoas', person, name), 'utf8'),
+        /refreshToken|accessToken|verifier/i,
+      );
+  mode = 'on';
+  await launch();
+  await signIn(demo.email);
+  await until(
+    'pedido recuperado e enviado',
+    async () => (await call('sync.syncNow')).pendingCount === 0,
+  );
+  assert.equal((await call('sync.getState')).problemCount, 0);
+  assert.ok((await day()).adjustments.some((a) => a.reason === lost));
+  await switchTo('rh@meuponto.test');
+  const inbox = await call('management.adjustments', { scope: 'hr', list: 'pending' });
+  assert.ok(JSON.stringify(inbox).includes(lost), 'o servidor recebeu o que só existia na cópia');
+  step('banco local perdido: a cópia pessoal devolveu o pedido e ele chegou ao servidor');
   console.log('E2E OK');
 } catch (error) {
   await shot('falha')?.catch(() => {});

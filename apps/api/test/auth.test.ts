@@ -45,6 +45,25 @@ describe('login', () => {
     expect(unknown.body).toEqual(wrong.body);
   });
 
+  it('conta as tentativas pelo IP que a hospedagem informa, quando configurado', async () => {
+    const hosted = await startApi({
+      clientIpHeader: 'cf-connecting-ip',
+      loginLimit: { perAccount: 5, perIp: 2 },
+    });
+    try {
+      const attempt = (clientIp: string) =>
+        hosted
+          .login(`${randomUUID()}@meuponto.test`, randomUUID())
+          .set('cf-connecting-ip', clientIp)
+          .set('x-forwarded-for', randomUUID());
+      for (let i = 0; i < 2; i++) await attempt('203.0.113.1').expect(401);
+      await attempt('203.0.113.1').expect(429);
+      await attempt('203.0.113.2').expect(401);
+    } finally {
+      await hosted.close();
+    }
+  });
+
   it('limita tentativas por conta', async () => {
     const user = await api.newUser();
     for (let i = 0; i < 5; i++) await api.login(user.email, randomUUID(), 'errada').expect(401);
@@ -174,6 +193,7 @@ describe('erros HTTP', () => {
     await api.http().get('/sync/pull').expect(401);
     await api.http().get('/sync/pull').set('Authorization', 'Bearer x.y.z').expect(401);
     await api.http().get('/health').expect(200, { status: 'ok' });
+    await api.http().get('/health/database').expect(200, { status: 'ok' });
   });
 
   it('configuração insegura não sobe', () => {
@@ -184,5 +204,7 @@ describe('erros HTTP', () => {
     const production = { ...databaseUrl, NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(32) };
     expect(loadConfig(production)).toMatchObject({ host: '127.0.0.1', trustProxy: 0 });
     expect(loadConfig({ ...production, HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+    // A CLI usa o banco sem precisar do segredo que assina os tokens.
+    expect(loadConfig(databaseUrl, { signsTokens: false }).jwtSecret).toBe('');
   });
 });

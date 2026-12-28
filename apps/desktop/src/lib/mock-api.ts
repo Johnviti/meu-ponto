@@ -42,7 +42,7 @@ import { createMockManagement } from './mock-management';
 /**
  * Processo principal de mentira, em memória e com pessoas fictícias, para ver as telas no navegador.
  * Só entra em desenvolvimento. Cenários por endereço, separados por vírgula:
- *   ?cenario=login,offline,reauth,secundario,desatualizado,conflito,mudou,encerrado,novo,duplicada
+ *   ?cenario=login,offline,reauth,secundario,semservidor,desatualizado,conflito,mudou,encerrado,novo,duplicada
  *   e, para as outras visões: gestor,rh (juntos ou separados) e semequipe
  * A senha "errada" é recusada; qualquer outra é aceita.
  */
@@ -319,7 +319,8 @@ export function createMockApi(): MeuPontoApi {
     const items = [...queue.values()];
     const problems = items.filter((i) => i.status === 'conflict' || i.status === 'rejected');
     return {
-      online: !flags.has('offline'),
+      internet: !flags.has('offline'),
+      online: !flags.has('offline') && !flags.has('semservidor'),
       running,
       pendingCount: items.length - problems.length,
       problemCount: problems.length,
@@ -356,7 +357,7 @@ export function createMockApi(): MeuPontoApi {
     const waiting = [...queue.values()].filter(
       (i) => i.status === 'pending' || i.status === 'retry',
     );
-    if (flags.has('offline') || session?.needsReauth || running) return;
+    if (!syncState().online || session?.needsReauth || running) return;
     running = true;
     emitSync();
     await wait(600);
@@ -542,7 +543,7 @@ export function createMockApi(): MeuPontoApi {
         entries.push(entryAt(today, type, '08:03', { deviceId: OTHER_DEVICE_ID }));
         for (const item of [...entries, ...adjustments]) syncStatus[item.id] ??= 'synced';
       }
-      if (flags.has('offline'))
+      if (flags.has('offline') || flags.has('semservidor') || flags.has('reauth'))
         enqueue(
           entry.id,
           'time_entry',
@@ -700,6 +701,18 @@ export function createMockApi(): MeuPontoApi {
           await flush();
           return ok(syncState());
         }),
+    },
+    backup: {
+      getState: () =>
+        guarded(async () =>
+          ok({
+            savedAt: new Date().toISOString(),
+            recordCount: entries.length + adjustments.length + signatures.length,
+            unsentCount: syncState().pendingCount,
+            failed: false,
+          }),
+        ),
+      openFolder: () => guarded(async () => ok(null)),
     },
     settings: {
       get: async () => ok(settings),

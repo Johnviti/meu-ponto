@@ -15,6 +15,7 @@ export const buttonVariants = cva(
         danger: 'bg-danger-ink text-white enabled:hover:bg-[#9c1f24]',
         success: 'bg-success-tint text-success-ink enabled:hover:bg-[#d0efe3]',
         warning: 'bg-warning-tint text-warning-ink enabled:hover:bg-[#fae8bd]',
+        onDanger: 'bg-white/15 text-white hover:bg-white/25',
         dangerOutline: 'bg-danger-tint text-danger-ink enabled:hover:bg-[#fadadb]',
       },
       size: { sm: 'h-8 px-3 text-xs', md: 'h-10 px-4 text-sm', lg: 'h-12 px-6 text-[15px]' },

@@ -57,6 +57,9 @@ export interface Session {
 }
 
 export interface SyncState {
+  /** Este computador tem rede. */
+  internet: boolean;
+  /** Tem rede e o servidor respondeu da última vez. */
   online: boolean;
   running: boolean;
   /** pending + syncing + retry */
@@ -65,6 +68,16 @@ export interface SyncState {
   problemCount: number;
   lastSyncAt: string | null;
   lastError: string | null;
+}
+
+/** Cópia de segurança do colaborador neste computador. */
+export interface LocalBackup {
+  savedAt: string | null;
+  recordCount: number;
+  /** Quantos, nessa cópia, ainda não tinham sido enviados. */
+  unsentCount: number;
+  /** A última tentativa falhou (disco cheio, sem permissão). O ponto continua no banco. */
+  failed: boolean;
 }
 
 export interface SyncItem {
@@ -227,6 +240,10 @@ export interface MeuPontoApi {
     /** Itens não sincronizados. */
     listItems(): Promise<Result<SyncItem[]>>;
     syncNow(): Promise<Result<SyncState>>;
+  };
+  backup: {
+    getState(): Promise<Result<LocalBackup>>;
+    openFolder(): Promise<Result<null>>;
   };
   settings: {
     get(): Promise<Result<Settings>>;

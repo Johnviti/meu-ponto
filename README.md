@@ -52,6 +52,8 @@ Sem esse endereço a geração é recusada. Para testar só nesta máquina, com 
 
 ## Colocar em produção
 
+Para começar sem custo, com até 5 pessoas: [Render e Neon, passo a passo](docs/hospedagem.md). Em servidor próprio:
+
 1. Suba um PostgreSQL e a API com `NODE_ENV=production`, `DATABASE_URL` e `JWT_SECRET` (veja `.env.example`), atrás de
    um proxy HTTPS. As migrations rodam na partida.
 2. Cadastre empresa, colaboradores, jornadas e feriados pela CLI: `pnpm --filter @meuponto/api admin help`.
@@ -65,4 +67,5 @@ Portaria MTP 671/2021 e na LGPD. A assinatura do cartão é eletrônica simples 
 
 - [Arquitetura, sincronização e assinatura](docs/architecture.md)
 - [API e comandos administrativos](docs/api.md)
-- [Banco local](docs/database.md)
+- [Banco local e cópias de segurança](docs/database.md)
+- [Hospedagem gratuita](docs/hospedagem.md)

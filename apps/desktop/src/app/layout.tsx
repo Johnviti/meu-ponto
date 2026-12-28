@@ -4,6 +4,7 @@ import { toLocal } from '@meuponto/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ReauthDialog } from '@/features/auth/reauth-dialog';
+import { UnsentBanner } from '@/features/sync/unsent-banner';
 import { useTimezone } from '@/hooks/use-dashboard';
 import { useNow } from '@/hooks/use-now';
 import { useSession } from '@/hooks/use-session';
@@ -48,7 +49,14 @@ export function Layout() {
         </Topbar>
         <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1480px] space-y-4 px-6 pt-2 pb-6">
-            {session.needsReauth && (
+            {sync && (
+              <UnsentBanner
+                sync={sync}
+                needsReauth={session.needsReauth}
+                onReauth={() => setReauth(true)}
+              />
+            )}
+            {session.needsReauth && !sync?.pendingCount && (
               <Alert
                 tone="warning"
                 live

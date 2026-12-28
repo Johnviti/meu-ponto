@@ -41,7 +41,9 @@ aprovado mais recente de cada marcação original.
 - `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
 - `POST /sync/push`: até 50 operações, processadas na ordem, com resultado individual.
 - `GET /sync/pull?cursor=`: configuração atual e tudo que mudou para o colaborador desde o cursor, de qualquer dispositivo.
-- `GET /health`
+- `GET /health` e `GET /health/database`
+- Uma marcação é enviada na hora. Sem nada na fila, o aplicativo busca novidades a cada 15 minutos, só com alguém usando
+  o computador.
 
 Regras do push:
 

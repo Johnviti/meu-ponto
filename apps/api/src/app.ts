@@ -26,8 +26,14 @@ const BODY_LIMIT = '5mb';
 class HealthController {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
+  /** Só o processo: a hospedagem chama a toda hora, e uma consulta manteria o banco sempre acordado. */
   @Get()
-  async health() {
+  health() {
+    return { status: 'ok' };
+  }
+
+  @Get('database')
+  async database() {
     await this.db.query('select 1').catch(() => {
       throw new ApiException(503, 'UNAVAILABLE', 'Banco de dados indisponível.');
     });

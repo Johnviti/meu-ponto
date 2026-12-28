@@ -112,7 +112,7 @@ describe('cópias de segurança', () => {
       h.core.backup();
       h.clock.advance(86_400_000);
     }
-    const names = readdirSync(h.backupDir);
+    const names = readdirSync(h.backupDir).filter((name) => name.endsWith('.db'));
     expect(names).toHaveLength(7);
     expect(names.sort().at(-1)).toBe('meu-ponto-2026-12-22.db');
   });

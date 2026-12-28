@@ -81,6 +81,12 @@ const RANKED_SIGNATURES = `
 
 export type QueueKind = SyncOperation['kind'];
 
+const TABLES = {
+  time_entry: 'time_entries',
+  adjustment_request: 'adjustment_requests',
+  report_signature: 'report_signatures',
+} as const satisfies Record<QueueKind, string>;
+
 export interface QueueItem {
   seq: number;
   id: string;
@@ -91,6 +97,13 @@ export interface QueueItem {
   lastError: string | null;
   createdAt: string;
 }
+
+/** Um registro com tudo que o banco sabe dele, para a cópia de segurança pessoal. */
+export type SavedRecord = SyncOperation & {
+  recordedAtServer: string | null;
+  conflictReason: string | null;
+  queue: Pick<QueueItem, 'status' | 'lastError' | 'createdAt'> | null;
+};
 
 export interface SessionRow {
   userId: string;
@@ -104,6 +117,8 @@ export interface SessionRow {
 export class Store {
   /** Dados que entram no cartão mudaram a partir deste dia (null = todos). */
   onReportDataChanged: (userId: string, fromDate: string | null) => void = () => {};
+  /** Algo que entra na cópia pessoal mudou. */
+  onRecordsChanged: (userId: string) => void = () => {};
   private configCache: { userId: string; config: RemoteConfig } | null = null;
 
   constructor(readonly db: Database) {}
@@ -151,15 +166,20 @@ export class Store {
     );
   }
 
+  accountIds(): string[] {
+    return this.db.all<{ id: string }>('SELECT user_id AS id FROM accounts').map((r) => r.id);
+  }
+
   getAccount(userId: string) {
     return this.db.get<{
+      apiUrl: string;
       cursor: string | null;
       lastSyncAt: string | null;
       passwordVerifier: string | null;
       failedAttempts: number;
       lockedUntil: string | null;
     }>(
-      `SELECT ${select(['cursor', 'lastSyncAt', 'passwordVerifier', 'failedAttempts', 'lockedUntil'])}
+      `SELECT ${select(['apiUrl', 'cursor', 'lastSyncAt', 'passwordVerifier', 'failedAttempts', 'lockedUntil'])}
        FROM accounts WHERE user_id = ?`,
       userId,
     );
@@ -276,6 +296,13 @@ export class Store {
     return row ? { ...row } : null;
   }
 
+  private insertOperation({ kind, payload }: SyncOperation): boolean {
+    if (kind === 'time_entry') return this.insert('time_entries', ENTRY_FIELDS, payload);
+    if (kind === 'adjustment_request')
+      return this.insert('adjustment_requests', ADJUSTMENT_FIELDS, payload);
+    return this.insert('report_signatures', SIGNATURE_FIELDS, payload);
+  }
+
   private insert(table: string, fields: readonly string[], value: object): boolean {
     const columns = fields.map(snake).join(', ');
     const params = fields.map((f) => {
@@ -294,12 +321,7 @@ export class Store {
   record(operation: SyncOperation, now: string): void {
     const { kind, payload } = operation;
     this.db.transaction(() => {
-      let inserted: boolean;
-      if (kind === 'time_entry') inserted = this.insert('time_entries', ENTRY_FIELDS, payload);
-      else if (kind === 'adjustment_request')
-        inserted = this.insert('adjustment_requests', ADJUSTMENT_FIELDS, payload);
-      else inserted = this.insert('report_signatures', SIGNATURE_FIELDS, payload);
-      if (!inserted) throw new Error(`Registro ${payload.id} já existe.`);
+      if (!this.insertOperation(operation)) throw new Error(`Registro ${payload.id} já existe.`);
       this.db.run(
         'INSERT INTO sync_queue (id, user_id, kind, created_at) VALUES (?, ?, ?, ?)',
         payload.id,
@@ -309,6 +331,91 @@ export class Store {
       );
     });
     if (kind !== 'report_signature') this.onReportDataChanged(payload.userId, payload.workDate);
+    this.onRecordsChanged(payload.userId);
+  }
+
+  // ---------- cópia pessoal ----------
+
+  /** Tudo que é da pessoa, na ordem em que foi gravado. */
+  exportRecords(userId: string): SavedRecord[] {
+    const queue = new Map(
+      this.db
+        .all<QueueItem>(
+          `SELECT ${select(['seq', 'id', 'status', 'lastError', 'createdAt'])}
+           FROM sync_queue WHERE user_id = ? ORDER BY seq`,
+          userId,
+        )
+        .map((item) => [item.id, item]),
+    );
+    const records = Object.entries(TABLES).flatMap(([kind, table]) => {
+      const meta = new Map(
+        this.db
+          .all<{ id: string; recordedAtServer: string | null; conflictReason: string | null }>(
+            `SELECT ${select(['id', 'recordedAtServer', 'conflictReason'])}
+             FROM ${table} WHERE user_id = ?`,
+            userId,
+          )
+          .map((row) => [row.id, row]),
+      );
+      return this.payloads(userId, kind as QueueKind).map((payload) => {
+        const { recordedAtServer, conflictReason } = meta.get(payload.id)!;
+        const item = queue.get(payload.id);
+        return {
+          kind,
+          payload,
+          recordedAtServer,
+          conflictReason,
+          queue: item
+            ? { status: item.status, lastError: item.lastError, createdAt: item.createdAt }
+            : null,
+        } as SavedRecord;
+      });
+    });
+    const order = (r: SavedRecord) => queue.get(r.payload.id)?.seq ?? 0;
+    return records.sort((a, b) => order(a) - order(b));
+  }
+
+  private payloads(userId: string, kind: QueueKind): SyncOperation['payload'][] {
+    if (kind === 'time_entry') return this.entries(userId);
+    const fields = kind === 'adjustment_request' ? ADJUSTMENT_FIELDS : SIGNATURE_FIELDS;
+    return this.db
+      .all<SyncOperation['payload']>(
+        `SELECT ${select(fields)} FROM ${TABLES[kind]} WHERE user_id = ? ORDER BY rowid`,
+        userId,
+      )
+      .map((row) => ({ ...row }));
+  }
+
+  /** Grava só o que falta; devolve quantos voltaram para a fila de envio. */
+  restoreRecords(userId: string, apiUrl: string, records: readonly SavedRecord[]): number {
+    let unsent = 0;
+    this.db.transaction(() => {
+      // Uma conta que já existe fica como está: trocar o endereço dela zeraria o cursor.
+      if (!this.getAccount(userId)) this.upsertAccount(userId, apiUrl);
+      for (const { recordedAtServer, conflictReason, queue, ...operation } of records) {
+        const { id } = operation.payload;
+        const table = TABLES[operation.kind];
+        if (operation.payload.userId !== userId) continue;
+        if (this.db.get(`SELECT 1 FROM ${table} WHERE id = ?`, id)) continue;
+        this.insertOperation(operation);
+        if (recordedAtServer)
+          this.applyServerMeta(table, userId, id, recordedAtServer, conflictReason);
+        if (!queue) continue;
+        const waiting = ['pending', 'syncing', 'retry'].includes(queue.status);
+        if (waiting) unsent++;
+        this.db.run(
+          `INSERT INTO sync_queue (id, user_id, kind, status, last_error, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          id,
+          userId,
+          operation.kind,
+          waiting ? 'pending' : queue.status,
+          waiting ? null : queue.lastError,
+          queue.createdAt,
+        );
+      }
+    });
+    return unsent;
   }
 
   // ---------- fila ----------
@@ -411,6 +518,7 @@ export class Store {
       status,
       reason,
     );
+    if (changed) this.onRecordsChanged(userId);
     // Solicitação recusada sai do cartão.
     if (changed && status === 'rejected') this.onReportDataChanged(userId, null);
   }
@@ -559,6 +667,7 @@ export class Store {
     });
 
     if (from === null) this.configCache = null;
+    if (changed) this.onRecordsChanged(userId);
     if (from !== undefined) this.onReportDataChanged(userId, from);
     return changed;
   }

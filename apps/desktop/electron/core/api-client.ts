@@ -13,7 +13,8 @@ export class ApiError extends Error {
   }
 }
 
-const TIMEOUT_MS = 20_000;
+/** Um servidor em plano gratuito dorme sem uso e leva perto de um minuto para acordar. */
+const TIMEOUT_MS = 90_000;
 
 export class ApiClient {
   constructor(private readonly fetch: FetchLike) {}

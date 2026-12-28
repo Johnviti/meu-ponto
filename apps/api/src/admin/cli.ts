@@ -11,7 +11,7 @@ async function main(): Promise<void> {
   if (!selected)
     throw new SetupError(`Comando desconhecido: ${name}. Use "help" para ver a lista.`);
   loadRootEnv();
-  const config = loadConfig();
+  const config = loadConfig(process.env, { signsTokens: false });
   selected.check?.(config);
   const db = await openDatabase(config);
   try {

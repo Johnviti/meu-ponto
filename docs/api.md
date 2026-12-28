@@ -60,6 +60,8 @@ caminho até o cliente precisa de HTTPS:
   firewall para todos, menos o proxy.
 - `TRUST_PROXY` é o número exato de proxies. Com `0` atrás de um proxy, o limite de login vê todos com o mesmo IP. Com um
   número maior que o real, ou com a porta aberta para a internet, o cliente forja o próprio IP e escapa do limite.
+- `CLIENT_IP_HEADER` substitui o `TRUST_PROXY` onde a hospedagem não documenta quantos proxies usa, mas grava o IP do
+  cliente em um cabeçalho que não aceita de fora. No Render: `cf-connecting-ip`.
 
 ## Rotas
 
@@ -68,7 +70,8 @@ Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os
 
 | Rota                     | Corpo / resposta                                                              |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `GET /health`            | `{ "status": "ok" }`; 503 se o banco não responder                            |
+| `GET /health`            | `{ "status": "ok" }` se o processo está de pé; não consulta o banco           |
+| `GET /health/database`   | O mesmo, consultando o banco; 503 se ele não responder                        |
 | `POST /auth/login`       | `loginRequestSchema` → `loginResponseSchema`                                  |
 | `POST /auth/refresh`     | `refreshRequestSchema` → `tokensSchema`                                       |
 | `POST /auth/logout`      | `{ refreshToken }` → 204, mesmo com token desconhecido                        |
