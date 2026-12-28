@@ -4,8 +4,11 @@ import type { ReportDetail } from '@/lib/api';
 import { formatDate, formatPeriod, formatReference, timeOf, weekdayShort } from '@/lib/dates';
 import { justificationOf, linesOf, marksOf, notesOf } from './time-card-rows';
 
+/** O que o documento usa; o cartão visto pelo gestor ou pelo RH não tem o resto. */
+export type TimeCardContent = Pick<ReportDetail, 'report' | 'status' | 'signature'>;
+
 /** O documento "Cartão de Ponto": o mesmo na tela, na impressão e no PDF. */
-export function TimeCard({ detail }: { detail: ReportDetail }) {
+export function TimeCard({ detail }: { detail: TimeCardContent }) {
   const { report } = detail;
   const { period, company, user, bank } = report;
   const notes = notesOf(report);
@@ -136,7 +139,7 @@ function Summary({ title, items }: { title: string; items: [string, string][] })
   );
 }
 
-function Signature({ detail }: { detail: ReportDetail }) {
+function Signature({ detail }: { detail: TimeCardContent }) {
   const { signature, status, report } = detail;
   const { user, period } = report;
   const signedAt = (s: NonNullable<typeof signature>) =>

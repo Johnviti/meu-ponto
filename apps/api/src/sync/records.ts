@@ -5,6 +5,7 @@ import type {
   EventType,
   RemoteConfig,
   ReportSignature,
+  Role,
   TimeEntry,
   UserProfile,
   WorkSchedule,
@@ -23,6 +24,7 @@ export interface UserRow {
   opening_bank_minutes: number;
   password_hash: string;
   status: 'active' | 'inactive';
+  manager_id: string | null;
 }
 
 interface SyncedRow {
@@ -262,5 +264,14 @@ export async function loadRemoteConfig(q: Queryable, userId: string): Promise<Re
      where user_id is null or user_id = $1 order by date, user_id nulls last`,
     [userId],
   );
-  return { company: company!, user: toUserProfile(user!), schedules, exceptions };
+  const roles = await loadRoles(q, userId);
+  return { company: company!, user: toUserProfile(user!), schedules, exceptions, roles };
 }
+
+export const loadRoles = async (q: Queryable, userId: string): Promise<Role[]> =>
+  (
+    await q.query<{ role: Role }>(
+      'select role from user_roles where user_id = $1 order by role desc',
+      [userId],
+    )
+  ).map((r) => r.role);

@@ -19,7 +19,7 @@ está no disco. Desinstalar o app não apaga esta pasta.
 | Tabela                | Conteúdo                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------- |
 | `time_entries`        | Marcações, próprias e baixadas do servidor                                          |
-| `adjustment_requests` | Solicitações e a decisão do gestor                                                  |
+| `adjustment_requests` | Solicitações e a decisão                                                            |
 | `report_signatures`   | Assinaturas com o texto assinado completo                                           |
 | `sync_queue`          | Situação de envio de cada registro criado aqui; `seq` é a ordem de criação          |
 | `accounts`            | Por colaborador: configuração em cache, cursor do pull, verificador scrypt da senha |

@@ -123,6 +123,7 @@ const launch = async () => {
     },
   });
   page = await app.firstWindow();
+  page.setDefaultTimeout(10_000);
   page.on('pageerror', (e) => {
     throw e;
   });
@@ -137,6 +138,20 @@ const call = (path, input) =>
     },
     [path, input],
   );
+const signIn = async (email) => {
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Senha', { exact: true }).fill(demo.password);
+  await page.getByRole('button', { name: /entrar/i }).click();
+  await until(
+    `sessão de ${email}`,
+    async () => (await call('auth.getSession'))?.user.email === email,
+  );
+};
+const switchTo = async (email) => {
+  await call('auth.logout');
+  await page.reload();
+  await signIn(email);
+};
 const button = (name) => page.getByRole('button', { name, exact: true });
 const shot = (name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
 
@@ -147,9 +162,7 @@ try {
   step('API no ar e semeada');
 
   await launch();
-  await page.getByLabel('E-mail').fill(demo.email);
-  await page.getByLabel('Senha', { exact: true }).fill(demo.password);
-  await page.getByRole('button', { name: /entrar/i }).click();
+  await signIn(demo.email);
   await button('Iniciar expediente').waitFor({ timeout: 20_000 });
   await shot('real-inicio');
   step('login e jornada carregada');
@@ -308,6 +321,63 @@ try {
   step(
     'entrada duplicada anulada pelo RH: dia normalizado, original preservada, assinatura intacta',
   );
+
+  // Gestor e RH, no mesmo computador e pelas telas.
+  const reason = 'Reunião externa sem acesso ao computador';
+  await call('adjustments.create', { kind: 'justification', workDate, reason });
+  await until('justificativa enviada', async () => {
+    return (await call('sync.syncNow')).pendingCount === 0;
+  });
+  assert.deepEqual((await call('auth.getSession')).roles, []);
+  await assert.rejects(call('management.overview', { scope: 'team' }), /FORBIDDEN/);
+
+  await switchTo('gestor@meuponto.test');
+  await page.getByRole('link', { name: /Minha equipe/ }).click();
+  await page.getByRole('row', { name: /Marina/ }).waitFor();
+  await shot('real-equipe');
+  await page.getByRole('link', { name: /^Solicitações/ }).click();
+  const card = page.getByRole('listitem').filter({ hasText: reason });
+  await card.getByRole('button', { name: /^Aprovar/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
+  await card.waitFor({ state: 'detached' });
+  await shot('real-solicitacoes');
+  await page.getByRole('link', { name: 'Cartões', exact: true }).click();
+  await page.getByRole('row', { name: /Marina/ }).waitFor();
+  await page.evaluate((r) => {
+    location.hash = `#/equipe/cartoes?ref=${r}`;
+  }, reference);
+  await page.getByRole('row', { name: /Marina.*Assinado/ }).waitFor();
+  const team = await call('management.cards', { scope: 'team', reference });
+  const marina = team.people.find((p) => p.name.startsWith('Marina'));
+  const managed = join(temp, 'cartao-equipe.pdf');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, managed);
+  await call('management.exportCardPdf', { scope: 'team', userId: marina.id, reference });
+  assert.ok(statSync(managed).size > 10_000);
+  await assert.rejects(call('management.staff'), /FORBIDDEN/);
+  step('gestor aprovou o pedido da equipe e salvou o PDF; área do RH recusada');
+
+  await switchTo('rh@meuponto.test');
+  await page.getByRole('link', { name: /^RH/ }).click();
+  await page.getByRole('link', { name: 'Acessos' }).click();
+  await page.getByRole('button', { name: /Editar acesso de Marina/ }).click();
+  await page.getByLabel('Responde a').selectOption('');
+  await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click();
+  await page.getByRole('row', { name: /Marina.*Sem gestor/ }).waitFor();
+  await shot('real-acessos');
+  step('RH tirou a colaboradora da equipe');
+
+  await switchTo('gestor@meuponto.test');
+  await assert.rejects(
+    call('management.card', { scope: 'team', userId: marina.id, reference }),
+    /VALIDATION/,
+  );
+  await switchTo(demo.email);
+  const answered = (await day()).adjustments.find((a) => a.reason === reason);
+  assert.equal(answered.status, 'approved');
+  assert.match(answered.reviewedBy, /Renato/);
+  step('gestor deixou de ver a pessoa; ela recebeu a decisão com o nome de quem aprovou');
 
   for (const [name, hash] of [
     ['real-historico', '#/historico'],

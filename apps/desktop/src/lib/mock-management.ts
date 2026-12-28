@@ -1,0 +1,426 @@
+import {
+  buildMonthlyReport,
+  effectiveEntries,
+  journeyState,
+  periodForDate,
+  SIGNATURE_STATEMENT,
+  shiftReference,
+  timeToMinutes,
+  type AdjustmentRequest,
+  type CardStatus,
+  type EventType,
+  type ManagementScope,
+  type Person,
+  type RemoteConfig,
+  type ReportSignature,
+  type Role,
+  type Situation,
+  type TimeEntry,
+} from '@meuponto/shared';
+import type { ErrorCode, MeuPontoApi, Result } from './api';
+
+/** Equipe fictícia para ver as telas de gestor e RH no navegador (?cenario=gestor,rh). */
+
+type Management = MeuPontoApi['management'];
+interface Context {
+  config: RemoteConfig;
+  roles: Role[];
+  nowLocal: () => string;
+  offline: boolean;
+  empty: boolean;
+  seed: (shift: number) => { entries: TimeEntry[]; adjustments: AdjustmentRequest[] };
+  entryAt: (date: string, type: EventType, time: string, extra?: Partial<TimeEntry>) => TimeEntry;
+  requestFor: (
+    date: string,
+    extra: Partial<AdjustmentRequest> & Pick<AdjustmentRequest, 'kind' | 'reason'>,
+  ) => AdjustmentRequest;
+  guarded: <T>(run: () => Promise<Result<T>>) => Promise<Result<T>>;
+  ok: <T>(data: T) => Result<T>;
+  fail: (code: ErrorCode, message: string) => Result<never>;
+}
+
+interface Member {
+  person: Person;
+  roles: Role[];
+  managerId: string | null;
+  entries: TimeEntry[];
+  adjustments: AdjustmentRequest[];
+  signed: boolean;
+}
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const HR = uuid(1);
+const OTHER_MANAGER = uuid(2);
+
+/** Nome, cargo, área, responde a quem usa o aplicativo?, marcações de hoje, assinou o último cartão? */
+const PEOPLE: [string, string, string, boolean, string[], boolean][] = [
+  ['Helena Duarte Pires', 'Coordenadora de Pessoas', 'Recursos Humanos', false, ['08:10'], true],
+  ['Otávio Lins Moreira', 'Gerente Comercial', 'Comercial', false, ['07:55'], true],
+  ['Caio Ferraz Nogueira', 'Desenvolvedor', 'Tecnologia', true, ['08:03'], true],
+  ['Lívia Sampaio Torres', 'Designer de Produto', 'Tecnologia', true, ['07:58', '12:01'], false],
+  ['Bruno Teles Carvalho', 'Analista de Suporte', 'Tecnologia', true, [], false],
+  [
+    'Maria Antônia de Albuquerque Vasconcelos',
+    'Especialista em Infraestrutura e Segurança',
+    'Tecnologia',
+    true,
+    ['06:58', '11:00', '12:00', '16:02'],
+    true,
+  ],
+  ['Igor Mendes Rocha', 'Executivo de Vendas', 'Comercial', false, ['08:00'], false],
+  ['Sofia Prado Lemos', 'Assistente Comercial', 'Comercial', false, [], true],
+];
+
+export function createMockManagement(context: Context): Management {
+  const { config, nowLocal, entryAt, requestFor, guarded, ok, fail } = context;
+  const me = config.user;
+  const today = () => nowLocal().slice(0, 10);
+  const TYPES: EventType[] = ['clock_in', 'break_start', 'break_end', 'clock_out'];
+
+  const members: Member[] = PEOPLE.map(([name, jobTitle, department, mine, marks, signed], i) => {
+    const { entries, adjustments } = context.seed(i + 1);
+    marks
+      .filter((time) => timeToMinutes(time) <= timeToMinutes(nowLocal().slice(11, 16)))
+      .forEach((time, k) => entries.push(entryAt(today(), TYPES[k]!, time)));
+    return {
+      person: {
+        id: uuid(i + 1),
+        name,
+        jobTitle,
+        department,
+        registration: String(200 + i * 7).padStart(6, '0'),
+      },
+      roles: uuid(i + 1) === HR ? ['hr'] : uuid(i + 1) === OTHER_MANAGER ? ['manager'] : [],
+      managerId: mine ? me.id : i > 1 ? OTHER_MANAGER : null,
+      entries,
+      adjustments,
+      signed,
+    };
+  });
+  const self: Member = {
+    person: me,
+    roles: context.roles,
+    managerId: HR,
+    ...context.seed(0),
+    signed: true,
+  };
+  members.push(self);
+
+  // Um pedido de cada tipo esperando decisão.
+  const startedOn = today();
+  const lastDay = (m: Member) => m.entries.filter((e) => e.workDate < startedOn).at(-1)!.workDate;
+  const on = (m: Member, type: EventType) =>
+    m.entries.find((e) => e.workDate === lastDay(m) && e.eventType === type)!;
+  const [, , caio, livia, bruno, , igor] = members as [
+    Member,
+    Member,
+    Member,
+    Member,
+    Member,
+    Member,
+    Member,
+  ];
+  const ask = (
+    m: Member,
+    kind: AdjustmentRequest['kind'],
+    reason: string,
+    extra: Partial<AdjustmentRequest> = {},
+  ) => m.adjustments.push(requestFor(lastDay(m), { kind, reason, ...extra }));
+  ask(caio, 'correction', 'Comecei em uma reunião e só abri o aplicativo depois.', {
+    timeEntryId: on(caio, 'clock_in').id,
+    requestedLocalDatetime: `${lastDay(caio)}T07:45:00`,
+  });
+  ask(livia, 'justification', 'Consulta médica no fim da tarde, com atestado entregue.');
+  const lost = on(bruno, 'clock_out');
+  bruno.entries.splice(bruno.entries.indexOf(lost), 1);
+  ask(bruno, 'inclusion', 'A internet caiu e desliguei o computador sem encerrar o expediente.', {
+    eventType: 'clock_out',
+    requestedLocalDatetime: `${lastDay(bruno)}T17:05:00`,
+  });
+  ask(igor, 'removal', 'Cliquei duas vezes por engano.', { timeEntryId: on(igor, 'clock_in').id });
+  ask(self, 'justification', 'Audiência como testemunha, com declaração.');
+
+  const inScope = (scope: ManagementScope) =>
+    members.filter((m) =>
+      scope === 'hr' ? true : m.person.id !== me.id && m.managerId === me.id && !context.empty,
+    );
+  const reportOf = (m: Member, reference: string) =>
+    buildMonthlyReport({
+      reference,
+      config: { ...config, user: { ...me, ...m.person } },
+      entries: m.entries,
+      adjustments: m.adjustments,
+      today: today(),
+      nowLocal: nowLocal(),
+    });
+  const currentReference = () => periodForDate(today(), config.company.closingDay).reference;
+  const firstReference = periodForDate(me.trackingStartDate, config.company.closingDay).reference;
+  const statusOf = (m: Member, reference: string): CardStatus => {
+    if (reference < firstReference) return 'not_applicable';
+    if (reference >= currentReference()) return 'open';
+    if (reference < shiftReference(currentReference(), -1)) return 'signed';
+    if (m === igor) return 'outdated';
+    return m.signed ? 'signed' : 'awaiting_signature';
+  };
+  const signedAt = (reference: string) => `${reference}-16T12:12:40.000Z`;
+
+  /** Como no servidor: sem papel, sem internet ou fora da equipe não há resposta. */
+  const allowed = <T>(scope: ManagementScope, run: () => Result<T>) =>
+    guarded(async () => {
+      if (context.offline)
+        return fail(
+          'OFFLINE',
+          'Sem conexão com o servidor. Esta área precisa de internet; marcar o ponto, não.',
+        );
+      if (!context.roles.includes(scope === 'hr' ? 'hr' : 'manager'))
+        return fail('FORBIDDEN', 'Você não tem acesso a esta área.');
+      return run();
+    });
+  const notFound = () => fail('VALIDATION', 'Não encontramos este registro.');
+
+  const suspicious = (m: Member) =>
+    m === caio || m === self
+      ? m.entries.filter(
+          (e) => e.workDate === lastDay(m) && e.eventType === 'clock_in' && e.source === 'manual',
+        )
+      : [];
+
+  return {
+    pending: () =>
+      guarded(async () => {
+        if (context.offline) return fail('OFFLINE', 'Sem conexão com o servidor.');
+        const count = (scope: ManagementScope) =>
+          inScope(scope)
+            .filter((m) => m !== self)
+            .flatMap((m) => m.adjustments)
+            .filter((a) => a.status === 'pending').length;
+        return ok({
+          team: context.roles.includes('manager') ? count('team') : null,
+          hr: context.roles.includes('hr') ? count('hr') : null,
+        });
+      }),
+    overview: ({ scope }) =>
+      allowed(scope, () => {
+        const reference = currentReference();
+        const { start, end } = reportOf(self, reference).period;
+        return ok({
+          generatedAt: new Date().toISOString(),
+          reference,
+          periodStart: start,
+          periodEnd: end,
+          people: inScope(scope).map((m) => {
+            const { totals, bank, days } = reportOf(m, reference);
+            const marks = effectiveEntries(m.entries.filter((e) => e.workDate === today()));
+            const away = m.person.name.startsWith('Sofia');
+            const state = journeyState(marks);
+            const situation: Situation = away ? 'off' : state === 'closed' ? 'finished' : state;
+            return {
+              ...m.person,
+              managerName: members.find((x) => x.person.id === m.managerId)?.person.name ?? null,
+              self: m === self,
+              today: {
+                date: today(),
+                situation,
+                late: situation === 'not_started' && nowLocal().slice(11, 16) > '08:05',
+                exception: away ? 'Férias' : null,
+                expectedStart: '08:00',
+                marks: marks.map(({ eventType, localDatetime }) => ({ eventType, localDatetime })),
+              },
+              period: {
+                workedMinutes: totals.workedMinutes,
+                expectedMinutes: totals.expectedMinutes,
+                bankMinutes: bank.finalMinutes,
+                inconsistentDays: days.filter((d) => d.status === 'inconsistent').length,
+                absences: totals.absences,
+              },
+              pendingAdjustments: m.adjustments.filter((a) => a.status === 'pending').length,
+              lastSyncAt: new Date(Date.now() - 9 * 60_000).toISOString(),
+            };
+          }),
+        });
+      }),
+    cards: ({ scope, reference }) =>
+      allowed(scope, () => {
+        const { start, end } = reportOf(self, reference).period;
+        return ok({
+          reference,
+          periodStart: start,
+          periodEnd: end,
+          currentReference: currentReference(),
+          people: inScope(scope).map((m) => {
+            const status = statusOf(m, reference);
+            const details: Partial<Record<CardStatus, string>> = {
+              open: 'o período ainda não terminou',
+              not_applicable: 'o controle começou depois deste período',
+              outdated: 'dia 10/12/2026',
+            };
+            return {
+              ...m.person,
+              status,
+              detail: details[status] ?? '',
+              signedAt: status === 'signed' || status === 'outdated' ? signedAt(reference) : null,
+              suspicious: suspicious(m).filter((e) => e.workDate >= start && e.workDate <= end)
+                .length,
+            };
+          }),
+        });
+      }),
+    card: ({ scope, userId, reference = currentReference() }) =>
+      allowed(scope, () => {
+        const member = inScope(scope).find((m) => m.person.id === userId);
+        const status = member && statusOf(member, reference);
+        if (!member || !status || status === 'not_applicable') return notFound();
+        const report = reportOf(member, reference);
+        const signature: ReportSignature | null =
+          status === 'signed' || status === 'outdated'
+            ? {
+                id: uuid(900),
+                userId,
+                deviceId: uuid(901),
+                reference,
+                periodStart: report.period.start,
+                periodEnd: report.period.end,
+                reportHash: 'a3f1'.repeat(16),
+                reportSnapshot: '{}',
+                statement: SIGNATURE_STATEMENT,
+                signedAtUtc: signedAt(reference),
+                localDatetime: `${reference}-16T09:12:40`,
+                timezone: 'America/Sao_Paulo',
+                utcOffset: -180,
+              }
+            : null;
+        return ok({
+          person: member.person,
+          status,
+          report,
+          signature,
+          firstReference,
+          currentReference: currentReference(),
+        });
+      }),
+    exportCardPdf: ({ scope }) => allowed(scope, () => fail('CANCELLED', 'Cancelado.')),
+    adjustments: ({ scope, list }) =>
+      allowed(scope, () => {
+        const items = inScope(scope).flatMap((m) =>
+          m.adjustments
+            .filter((a) => (a.status === 'pending') === (list === 'pending'))
+            .map((request) => ({
+              request,
+              person: m.person,
+              target: m.entries.find((e) => e.id === request.timeEntryId) ?? null,
+              day: m.entries.filter((e) => e.workDate === request.workDate),
+              deviceName: 'NOTE-EXEMPLO',
+              receivedAt: request.createdAt,
+              canDecide: request.status === 'pending' && m !== self,
+            })),
+        );
+        return ok({ items, hasMore: false });
+      }),
+    decide: ({ scope, id, answer }) =>
+      allowed(scope, () => {
+        const member = inScope(scope).find((m) => m.adjustments.some((a) => a.id === id));
+        const index = member?.adjustments.findIndex((a) => a.id === id) ?? -1;
+        const request = member?.adjustments[index];
+        if (!member || !request) return notFound();
+        if (request.status !== 'pending')
+          return fail('VALIDATION', 'Esta solicitação já foi decidida.');
+        const reviewedAt = new Date().toISOString();
+        member.adjustments[index] = {
+          ...request,
+          status: answer.decision,
+          reviewedBy: me.name,
+          reviewedAt,
+          reviewNote: answer.note || null,
+        };
+        const target = member.entries.find((e) => e.id === request.timeEntryId);
+        const type = target?.eventType ?? request.eventType;
+        if (answer.decision === 'approved' && request.kind !== 'justification' && type)
+          member.entries.push(
+            entryAt(
+              request.workDate,
+              type,
+              request.requestedLocalDatetime ?? target!.localDatetime,
+              {
+                source: 'adjustment',
+                adjustsEntryId: target?.id ?? null,
+                isVoid: request.kind === 'removal',
+                createdAt: reviewedAt,
+              },
+            ),
+          );
+        return ok(null);
+      }),
+    suspicious: ({ reference }) =>
+      allowed('hr', () => {
+        const { start, end } = reportOf(self, reference).period;
+        const items = members.flatMap((m) =>
+          suspicious(m)
+            .filter((e) => e.workDate >= start && e.workDate <= end)
+            .map((e) => {
+              const valid = effectiveEntries(m.entries).some((x) => x.id === e.id);
+              return {
+                id: e.id,
+                person: m.person,
+                workDate: e.workDate,
+                eventType: e.eventType,
+                localDatetime: e.localDatetime,
+                receivedAt: new Date(Date.parse(e.createdAt) + 30 * 3_600_000).toISOString(),
+                reasons: [
+                  'Relógio do computador foi alterado',
+                  'Chegou com mais de um dia de atraso',
+                ],
+                valid,
+                canVoid: valid && m !== self,
+              };
+            }),
+        );
+        return ok({ periodStart: start, periodEnd: end, items });
+      }),
+    voidEntry: ({ id }) =>
+      allowed('hr', () => {
+        const member = members.find((m) => m.entries.some((e) => e.id === id));
+        const target = member?.entries.find((e) => e.id === id);
+        if (!member || !target) return notFound();
+        member.entries.push(
+          entryAt(target.workDate, target.eventType, target.localDatetime, {
+            source: 'adjustment',
+            adjustsEntryId: id,
+            isVoid: true,
+            createdAt: new Date().toISOString(),
+          }),
+        );
+        return ok(null);
+      }),
+    staff: () =>
+      allowed('hr', () =>
+        ok({
+          people: members.map((m, i) => ({
+            ...m.person,
+            email: `pessoa${i + 1}@example.com`,
+            status: 'active' as const,
+            roles: m.roles,
+            managerId: m.managerId,
+            schedule: m === igor ? null : '08:00-17:00',
+            lastSyncAt: null,
+            self: m === self,
+          })),
+        }),
+      ),
+    setAccess: ({ userId, access }) =>
+      allowed('hr', () => {
+        const member = members.find((m) => m.person.id === userId);
+        if (!member) return notFound();
+        if (
+          !access.roles.includes('manager') &&
+          members.some((m) => m.managerId === member.person.id)
+        )
+          return fail(
+            'VALIDATION',
+            'Esta pessoa ainda é gestora de alguém. Mude o gestor da equipe antes.',
+          );
+        member.roles = access.roles;
+        member.managerId = access.managerId;
+        return ok(null);
+      }),
+  };
+}

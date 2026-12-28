@@ -29,13 +29,24 @@ export function formatMinutes(total: number): string {
   return total < 0 ? `-${text}` : text;
 }
 
+/** Criar o formatador custa muito mais que usá-lo, e a conversão roda para cada marcação. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatterFor(timezone: string): Intl.DateTimeFormat {
+  let formatter = formatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    formatters.set(timezone, formatter);
+  }
+  return formatter;
+}
+
 /** Horário de parede e offset de um instante em um fuso IANA. */
 export function toLocal(instant: Date, timezone: string): { localDatetime: string; utcOffset: number } {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone, hourCycle: 'h23',
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(instant).map((p) => [p.type, p.value]),
+    formatterFor(timezone).formatToParts(instant).map((p) => [p.type, p.value]),
   );
   const localDatetime = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
   const seconds = Math.floor(instant.getTime() / 1000) * 1000;

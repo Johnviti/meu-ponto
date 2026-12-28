@@ -20,6 +20,7 @@ import {
   type EventType,
   type RemoteConfig,
   type ReportSignature,
+  type Role,
   type SyncStatus,
   type TimeEntry,
 } from '@meuponto/shared';
@@ -36,11 +37,13 @@ import type {
   SyncState,
 } from './api';
 import { formatDate, formatReference, timeOf } from './dates';
+import { createMockManagement } from './mock-management';
 
 /**
  * Processo principal de mentira, em memória e com pessoas fictícias, para ver as telas no navegador.
  * Só entra em desenvolvimento. Cenários por endereço, separados por vírgula:
  *   ?cenario=login,offline,reauth,secundario,desatualizado,conflito,mudou,encerrado,novo,duplicada
+ *   e, para as outras visões: gestor,rh (juntos ou separados) e semequipe
  * A senha "errada" é recusada; qualquer outra é aceita.
  */
 
@@ -115,11 +118,12 @@ function requestFor(
   };
 }
 
-function buildConfig(today: string): RemoteConfig {
+function buildConfig(today: string, roles: Role[]): RemoteConfig {
   const current = periodForDate(today, 15);
   const first = periodForDate(addDays(current.start, -75), 15);
   const year = current.end.slice(0, 4);
   return {
+    roles,
     company: {
       name: 'Aurora Serviços Digitais Ltda (fictícia)',
       document: '00.000.000/0001-00',
@@ -208,7 +212,7 @@ const VARIATIONS: [number, number, number, number][] = [
   [0, 0, 0, 47],
 ];
 
-function seed(config: RemoteConfig, today: string, duplicated: boolean) {
+function seed(config: RemoteConfig, today: string, duplicated: boolean, shift = 0) {
   const entries: TimeEntry[] = [];
   const adjustments: AdjustmentRequest[] = [];
   const current = periodForDate(today, config.company.closingDay);
@@ -235,7 +239,7 @@ function seed(config: RemoteConfig, today: string, duplicated: boolean) {
       );
       return;
     }
-    const delta = VARIATIONS[i % VARIATIONS.length]!;
+    const delta = VARIATIONS[(i + shift) % VARIATIONS.length]!;
     const times = [480, 720, 780, 1020].map((base, k) => toTime(base + delta[k]!));
     EVENT_TYPES.forEach((type, k) => {
       if (date === forgotten && type === 'clock_out') return;
@@ -278,7 +282,10 @@ export function createMockApi(): MeuPontoApi {
     (new URLSearchParams(window.location.search).get('cenario') ?? '').split(','),
   );
   const startedOn = nowLocal().slice(0, 10);
-  const config = buildConfig(startedOn);
+  const roles: Role[] = [];
+  if (flags.has('gestor')) roles.push('manager');
+  if (flags.has('rh')) roles.push('hr');
+  const config = buildConfig(startedOn, roles);
   const { entries, adjustments } = seed(config, startedOn, flags.has('duplicada'));
   const signatures: ReportSignature[] = [];
   const syncStatus: Record<string, SyncStatus> = {};
@@ -288,13 +295,13 @@ export function createMockApi(): MeuPontoApi {
     data: new Set<() => void>(),
   };
 
-  let session: Session | null = {
+  const signedIn: Session = {
     user: config.user,
+    roles,
     deviceStatus: flags.has('secundario') ? 'secondary' : 'primary',
     needsReauth: flags.has('reauth'),
   };
-  const signedIn = session;
-  if (flags.has('login')) session = null;
+  let session: Session | null = flags.has('login') ? null : signedIn;
   let settings: Settings = {
     apiUrl: 'https://ponto.example.com',
     startWithWindows: true,
@@ -417,7 +424,7 @@ export function createMockApi(): MeuPontoApi {
       .filter((item) => syncStatus[item.id] !== 'synced');
     const warnings = [
       inconsistent && `${inconsistent} dia(s) com marcação inconsistente.`,
-      pending.length && `${pending.length} solicitação(ões) aguardando o RH.`,
+      pending.length && `${pending.length} solicitação(ões) em análise.`,
       unsynced.length && `${unsynced.length} item(ns) ainda não sincronizado(s).`,
     ].filter((w): w is string => !!w);
     return {
@@ -667,6 +674,19 @@ export function createMockApi(): MeuPontoApi {
         }),
       exportPdf: () => guarded(async () => fail('CANCELLED', 'Cancelado.')),
     },
+    management: createMockManagement({
+      config,
+      roles,
+      nowLocal,
+      offline: flags.has('offline'),
+      empty: flags.has('semequipe'),
+      seed: (shift) => seed(config, startedOn, false, shift),
+      entryAt,
+      requestFor,
+      guarded,
+      ok,
+      fail,
+    }),
     sync: {
       getState: async () => ok(syncState()),
       listItems: () => guarded(async () => ok([...queue.values()])),

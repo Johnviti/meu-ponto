@@ -3,19 +3,40 @@ import {
   addDays,
   dateRange,
   localToUtc,
+  periodForDate,
+  shiftReference,
+  SIGNATURE_STATEMENT,
   toLocal,
   weekday,
   type AdjustmentRequest,
   type EventType,
+  type Role,
   type TimeEntry,
 } from '@meuponto/shared';
 import { SetupError, type AppConfig } from '../config.js';
-import { lockUser, type Database } from '../database/database.js';
-import { insertAdjustment, insertEntry, type UserRow } from '../sync/records.js';
-import { addExceptions, addSchedule, createUser, leaveDays, setCompany } from './operations.js';
+import { lockUser, type Database, type Queryable } from '../database/database.js';
+import {
+  insertAdjustment,
+  insertEntry,
+  insertSignature,
+  toEntry,
+  type EntryRow,
+  type UserRow,
+} from '../sync/records.js';
+import { loadReport } from '../sync/report.js';
+import {
+  addExceptions,
+  addSchedule,
+  createUser,
+  leaveDays,
+  setAccess,
+  setCompany,
+} from './operations.js';
 
-/** Credencial fictícia, só para desenvolvimento. Documentada em docs/api.md. */
+/** Credenciais fictícias, só para desenvolvimento; a senha é a mesma. Documentadas em docs/api.md. */
 export const DEMO_EMAIL = 'demo@meuponto.test';
+export const DEMO_MANAGER_EMAIL = 'gestor@meuponto.test';
+export const DEMO_HR_EMAIL = 'rh@meuponto.test';
 export const DEMO_PASSWORD = 'demo-ponto-2026';
 
 const TIMEZONE = 'America/Maceio';
@@ -67,6 +88,137 @@ const SPECIAL: Record<string, (string | null)[]> = {
 };
 const TYPES: EventType[] = ['clock_in', 'break_start', 'break_end', 'clock_out'];
 
+interface DemoPerson {
+  name: string;
+  email: string;
+  registration: string;
+  jobTitle: string;
+  department: string;
+  openingBankMinutes: number;
+  roles: Role[];
+  managerEmail: string | null;
+  /** Onde começa na ROUTINE, para os horários não serem iguais entre as pessoas. */
+  shift: number;
+  special: Record<string, (string | null)[]>;
+  onLeave: boolean;
+  /** Marcações de hoje; só entram as que já passaram da hora. */
+  today: string[];
+  request:
+    | (Pick<AdjustmentRequest, 'kind' | 'workDate' | 'reason'> & {
+        eventType?: EventType;
+        time?: string;
+      })
+    | null;
+  /** Quantos dos cartões encerrados já assinou, a partir do mais antigo. */
+  signed: number;
+}
+
+/** Quem é gestor vem antes de quem responde a ele. */
+const PEOPLE: DemoPerson[] = [
+  {
+    name: 'Helena Exemplo Rocha',
+    email: DEMO_HR_EMAIL,
+    registration: '000101',
+    jobTitle: 'Analista de RH',
+    department: 'Pessoas',
+    openingBankMinutes: 95,
+    roles: ['manager', 'hr'],
+    managerEmail: null,
+    shift: 6,
+    special: {},
+    onLeave: false,
+    today: ['07:58', '12:02', '13:01', '17:00'],
+    request: null,
+    signed: 9,
+  },
+  {
+    name: 'Renato Exemplo Costa',
+    email: DEMO_MANAGER_EMAIL,
+    registration: '000110',
+    jobTitle: 'Coordenador de Sistemas',
+    department: 'Tecnologia',
+    openingBankMinutes: 210,
+    roles: ['manager'],
+    managerEmail: DEMO_HR_EMAIL,
+    shift: 3,
+    special: { '2026-12-18': ['08:00', '12:00', '13:00', null] },
+    onLeave: false,
+    today: ['08:04', '12:00', '13:00', '17:06'],
+    request: {
+      kind: 'inclusion',
+      workDate: '2026-12-18',
+      eventType: 'clock_out',
+      time: '17:30',
+      reason: 'Reunião externa no fim do dia, encerrei fora do computador.',
+    },
+    signed: 1,
+  },
+  {
+    name: 'Marina Exemplo da Silva',
+    email: DEMO_EMAIL,
+    registration: '000123',
+    jobTitle: 'Analista de Sistemas',
+    department: 'Tecnologia',
+    openingBankMinutes: 454,
+    roles: [],
+    managerEmail: DEMO_MANAGER_EMAIL,
+    shift: 0,
+    special: SPECIAL,
+    onLeave: true,
+    today: [],
+    request: {
+      kind: 'inclusion',
+      workDate: FORGOTTEN,
+      eventType: 'clock_out',
+      time: '17:10',
+      reason: 'Esqueci de encerrar o expediente.',
+    },
+    signed: 0,
+  },
+  {
+    name: 'Caio Exemplo Nunes',
+    email: 'caio@meuponto.test',
+    registration: '000131',
+    jobTitle: 'Desenvolvedor',
+    department: 'Tecnologia',
+    openingBankMinutes: -45,
+    roles: [],
+    managerEmail: DEMO_MANAGER_EMAIL,
+    shift: 2,
+    special: { '2026-12-22': ['08:41', '12:00', '13:00', '17:04'] },
+    onLeave: false,
+    today: ['08:11', '12:05', '13:04', '17:12'],
+    request: {
+      kind: 'correction',
+      workDate: '2026-12-22',
+      eventType: 'clock_in',
+      time: '08:02',
+      reason: 'O computador atualizou ao ligar e só consegui abrir o aplicativo mais tarde.',
+    },
+    signed: 9,
+  },
+  {
+    name: 'Lívia Exemplo Prado',
+    email: 'livia@meuponto.test',
+    registration: '000138',
+    jobTitle: 'Analista de Suporte',
+    department: 'Tecnologia',
+    openingBankMinutes: 0,
+    roles: [],
+    managerEmail: DEMO_MANAGER_EMAIL,
+    shift: 5,
+    special: { '2026-12-16': [null, null, null, null] },
+    onLeave: false,
+    today: ['07:49', '11:58'],
+    request: {
+      kind: 'justification',
+      workDate: '2026-12-16',
+      reason: 'Consulta médica; entreguei o atestado no mesmo dia.',
+    },
+    signed: 1,
+  },
+];
+
 /** UUID fixo por nome: rodar de novo encontra os mesmos registros. */
 function seedId(name: string): string {
   const h = createHash('sha256').update(`meuponto:demo:${name}`).digest('hex');
@@ -106,25 +258,35 @@ export async function seedDemo(db: Database, config: AppConfig): Promise<{ creat
       missing.map(([date, label]) => ({ date, kind: 'holiday' as const, label })),
     );
 
-  const byEmail = () => db.query<UserRow>('select * from users where email = $1', [DEMO_EMAIL]);
-  let [user] = await byEmail();
+  let created = 0;
+  for (const person of PEOPLE) created += await seedPerson(db, config, person);
+  return { created };
+}
+
+async function seedPerson(db: Database, config: AppConfig, person: DemoPerson): Promise<number> {
+  const byEmail = async (email: string) =>
+    (await db.query<UserRow>('select * from users where email = $1', [email]))[0];
+  let user = await byEmail(person.email);
   if (!user) {
+    const { name, email, registration, jobTitle, department, openingBankMinutes } = person;
     await createUser(
       db,
       {
-        id: randomUUID(),
-        name: 'Marina Exemplo da Silva',
-        email: DEMO_EMAIL,
-        registration: '000123',
-        jobTitle: 'Analista de Sistemas',
-        department: 'Tecnologia',
+        ...{ id: randomUUID(), name, email, registration, jobTitle, department },
         admissionDate: '2025-03-10',
         trackingStartDate: TRACKING_START,
-        openingBankMinutes: 454,
+        openingBankMinutes,
       },
       DEMO_PASSWORD,
     );
-    [user] = await byEmail();
+    user = await byEmail(person.email);
+    const manager = person.managerEmail ? await byEmail(person.managerEmail) : null;
+    await setAccess(
+      db,
+      user!.id,
+      { roles: person.roles, managerId: manager?.id ?? null },
+      { by: 'cli' },
+    );
   }
   const userId = user!.id;
   const schedules = await db.query('select 1 from work_schedules where user_id = $1 limit 1', [
@@ -143,13 +305,14 @@ export async function seedDemo(db: Database, config: AppConfig): Promise<{ creat
       tolerancePerPunchMinutes: 5,
       toleranceDailyMinutes: 10,
     });
+  const leave = person.onLeave ? VACATION : [];
   const leaves = await db.query('select 1 from day_exceptions where user_id = $1 limit 1', [
     userId,
   ]);
-  if (!leaves.length) await addExceptions(db, userId, VACATION);
+  if (leave.length && !leaves.length) await addExceptions(db, userId, leave);
 
   const deviceId = seedId('device');
-  const created = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     await lockUser(tx, userId);
     // Secundário e nunca usado para entrar: o primeiro computador real vira o principal.
     await tx.query(
@@ -165,13 +328,17 @@ export async function seedDemo(db: Database, config: AppConfig): Promise<{ creat
         )
       ).map((r) => r.work_date),
     );
-    const yesterday = addDays(toLocal(config.now(), TIMEZONE).localDatetime.slice(0, 10), -1);
-    const daysOff = new Set([...Object.keys(NATIONAL_HOLIDAYS), ...VACATION.map((v) => v.date)]);
+    const nowLocal = toLocal(config.now(), TIMEZONE).localDatetime;
+    const today = nowLocal.slice(0, 10);
+    const daysOff = new Set([...Object.keys(NATIONAL_HOLIDAYS), ...leave.map((v) => v.date)]);
     let count = 0;
-    let index = 0;
-    for (const date of dateRange(TRACKING_START, yesterday)) {
+    let index = person.shift;
+    for (const date of dateRange(TRACKING_START, today)) {
       if ([0, 6].includes(weekday(date)) || daysOff.has(date)) continue;
-      const times = SPECIAL[date] ?? ROUTINE[index++ % ROUTINE.length]!;
+      const times =
+        date === today
+          ? person.today.filter((time) => `${date}T${time}:00` <= nowLocal)
+          : (person.special[date] ?? ROUTINE[index++ % ROUTINE.length]!);
       if (used.has(date)) continue;
       for (const [i, time] of times.entries()) {
         if (!time) continue;
@@ -196,26 +363,76 @@ export async function seedDemo(db: Database, config: AppConfig): Promise<{ creat
         if (await insertEntry(tx, entry)) count++;
       }
     }
-    if (FORGOTTEN < yesterday) {
-      const request: AdjustmentRequest = {
-        id: seedId(`${userId}:request`),
-        userId,
-        deviceId,
-        kind: 'inclusion',
-        workDate: FORGOTTEN,
-        timeEntryId: null,
-        eventType: 'clock_out',
-        requestedLocalDatetime: `${FORGOTTEN}T17:10:00`,
-        reason: 'Esqueci de encerrar o expediente.',
-        status: 'pending',
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewNote: null,
-        createdAt: localToUtc(`${addDays(FORGOTTEN, 1)}T08:30:00`, TIMEZONE).occurredAtUtc,
-      };
-      await insertAdjustment(tx, request);
-    }
+    if (person.request && person.request.workDate < addDays(today, -1))
+      await insertAdjustment(tx, await demoRequest(tx, userId, deviceId, person.request));
+    await signClosed(tx, userId, deviceId, person.signed, config.now());
     return count;
   });
-  return { created };
+}
+
+async function demoRequest(
+  tx: Queryable,
+  userId: string,
+  deviceId: string,
+  { kind, workDate, reason, eventType, time }: NonNullable<DemoPerson['request']>,
+): Promise<AdjustmentRequest> {
+  const [target] =
+    kind === 'correction'
+      ? await tx.query<EntryRow>(
+          'select * from time_entries where user_id = $1 and work_date = $2 and event_type = $3',
+          [userId, workDate, eventType],
+        )
+      : [];
+  return {
+    id: seedId(`${userId}:request`),
+    userId,
+    deviceId,
+    kind,
+    workDate,
+    timeEntryId: target ? toEntry(target).id : null,
+    eventType: eventType ?? null,
+    requestedLocalDatetime: time ? `${workDate}T${time}:00` : null,
+    reason,
+    status: 'pending',
+    reviewedBy: null,
+    reviewedAt: null,
+    reviewNote: null,
+    createdAt: localToUtc(`${addDays(workDate, 1)}T08:30:00`, TIMEZONE).occurredAtUtc,
+  };
+}
+
+async function signClosed(
+  tx: Queryable,
+  userId: string,
+  deviceId: string,
+  total: number,
+  now: Date,
+): Promise<void> {
+  let reference = periodForDate(TRACKING_START, 15).reference;
+  for (let i = 0; i < total; i++, reference = shiftReference(reference, 1)) {
+    const { report, canonical, hash, today } = await loadReport(tx, userId, reference, now);
+    if (report.period.end >= today) return;
+    const localDatetime = `${addDays(report.period.end, 1)}T09:1${i % 10}:00`;
+    const at = localToUtc(localDatetime, TIMEZONE);
+    if (at.occurredAtUtc > now.toISOString()) return;
+    await insertSignature(
+      tx,
+      {
+        id: seedId(`${userId}:signature:${reference}`),
+        userId,
+        deviceId,
+        reference,
+        periodStart: report.period.start,
+        periodEnd: report.period.end,
+        reportHash: hash,
+        reportSnapshot: canonical,
+        statement: SIGNATURE_STATEMENT,
+        signedAtUtc: at.occurredAtUtc,
+        utcOffset: at.utcOffset,
+        localDatetime,
+        timezone: TIMEZONE,
+      },
+      null,
+    );
+  }
 }

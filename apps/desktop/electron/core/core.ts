@@ -6,6 +6,7 @@ import { ClockGuard, type Clock } from './clock';
 import { reportCsv } from './csv';
 import { dailyBackup, openDatabase, type RecoveryNotice } from './database';
 import { JourneyService } from './journey';
+import { ManagementService } from './management';
 import { migrations as bundled, type Migration } from './migrations';
 import { dueReminders, type Reminder } from './reminders';
 import { ReportService } from './reports';
@@ -55,6 +56,7 @@ export function createCore(options: CoreOptions) {
   const reports = new ReportService(store, session, clock);
   const journey = new JourneyService(store, session, reports, clock, guard);
   const adjustments = new AdjustmentService(store, session, reports);
+  const management = new ManagementService(api, session);
 
   const listeners = {
     dataChanged: () => {},
@@ -71,6 +73,8 @@ export function createCore(options: CoreOptions) {
   store.onReportDataChanged = (userId, from) => reports.invalidate(userId, from);
   sync.onDataChanged = () => listeners.dataChanged();
   sync.onState = (state) => listeners.syncState(state);
+  // O próximo pull traz os papéis atuais, e a tela deixa de oferecer o que não pode mais.
+  management.onStale = () => void sync.request();
   session.firstPull = (s) => sync.pull(s);
   session.onChange = () => {
     sync.reset();
@@ -100,6 +104,7 @@ export function createCore(options: CoreOptions) {
       sign: async (input: Parameters<ReportService['sign']>[0]) =>
         queued(await reports.sign(input)),
     },
+    management,
     journey: {
       dashboard: () => journey.dashboard(),
       punch: (eventType: Parameters<JourneyService['punch']>[0]) =>

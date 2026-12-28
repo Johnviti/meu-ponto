@@ -214,8 +214,8 @@ export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormP
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-md flex-1 text-xs text-muted">
           {kind === 'removal'
-            ? 'A marcação continua guardada e visível. Ela só deixa de valer depois que o RH aprovar.'
-            : 'A marcação original é preservada. A solicitação só muda o cartão depois de aprovada pelo RH.'}
+            ? 'A marcação continua guardada e visível. Ela só deixa de valer depois de aprovada a anulação.'
+            : 'A marcação original é preservada. A solicitação só muda o cartão depois de aprovada pelo gestor ou pelo RH.'}
         </p>
         <Button type="submit" loading={busy}>
           {busy ? 'Enviando...' : 'Solicitar'}

@@ -112,7 +112,8 @@ export function DayDialog({ day, syncStatus, onCreated, onClose }: DayDialogProp
               </Button>
             }
           >
-            Solicitação registrada e salva neste computador. Ela vale depois da aprovação do RH.
+            Solicitação registrada e salva neste computador. Ela vale depois da aprovação do gestor
+            ou do RH.
           </Alert>
         )}
         {canRequest && !created && (
@@ -221,7 +222,7 @@ function RequestRow({ request, target, status }: RequestRowProps) {
       <p className="break-words text-muted">{request.reason}</p>
       {request.reviewNote && (
         <p className="break-words">
-          <strong>Resposta do RH:</strong> {request.reviewNote}
+          <strong>Resposta de {request.reviewedBy ?? 'quem analisou'}:</strong> {request.reviewNote}
         </p>
       )}
     </li>

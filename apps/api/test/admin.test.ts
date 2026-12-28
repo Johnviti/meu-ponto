@@ -191,24 +191,24 @@ describe('report:status', () => {
     await s.push(s.entry('clock_in', '2026-11-10T08:00'), await s.signature('2026-11'));
     await s.push(await s.signature('2026-11'));
     const status = await reportStatus(api.db, '2026-11', new Date('2026-12-28T12:00:00Z'));
-    expect(status.find((r) => r.email === s.email)!.status).toBe('assinado');
+    expect(status.find((r) => r.user.email === s.email)!.status).toBe('signed');
   });
 
   it('mostra quem falta, quem assinou e o que divergiu depois', async () => {
     const s = await api.session();
     const statusOf = async (reference = '2026-11') =>
       (await reportStatus(api.db, reference, new Date('2026-12-28T12:00:00Z'))).find(
-        (r) => r.email === s.email,
+        (r) => r.user.email === s.email,
       )!;
     expect([
       (await statusOf()).status,
       (await statusOf('2027-01')).status,
       (await statusOf('2026-05')).status,
-    ]).toEqual(['falta assinar', 'em aberto', 'não se aplica']);
+    ]).toEqual(['awaiting_signature', 'open', 'not_applicable']);
     await s.push(await s.signature('2026-11'));
-    expect((await statusOf()).status).toBe('assinado');
+    expect((await statusOf()).status).toBe('signed');
     await s.push(s.entry('clock_in', '2026-11-10T08:00'));
-    expect(await statusOf()).toMatchObject({ status: 'divergente', detail: 'dias 10/11/2026' });
+    expect(await statusOf()).toMatchObject({ status: 'outdated', detail: 'dia 10/11/2026' });
   });
 });
 

@@ -8,6 +8,7 @@ import { newAdjustmentSchema } from '../core/adjustments';
 import type { Core } from '../core/core';
 import { AppFailure, toResult } from '../core/errors';
 import { credentialsSchema } from '../core/session';
+import { managementInputs } from '../core/management';
 import { settingsUpdateSchema } from '../core/settings';
 import { reportPdf } from './pdf';
 import { isAppUrl } from './renderer';
@@ -80,9 +81,33 @@ export function registerIpc(
           window,
           `cartao-de-ponto-${reference}.pdf`,
           { name: 'PDF', extensions: ['pdf'] },
-          () => reportPdf(reference),
+          () => reportPdf(`/imprimir/cartao/${reference}`),
         );
       }),
+    },
+    management: {
+      pending: on(nothing, () => core.management.pending()),
+      overview: on(managementInputs.scoped, core.management.overview),
+      cards: on(managementInputs.cards, core.management.cards),
+      card: on(managementInputs.card, core.management.card),
+      exportCardPdf: on(managementInputs.card.required(), async (input) => {
+        const { person } = await core.management.card(input);
+        const { scope, userId, reference } = input;
+        // A matrícula vem do servidor; no nome do arquivo só entra o que o Windows aceita.
+        const registration = person.registration.replace(/[^\p{L}\p{N}-]/gu, '');
+        return save(
+          window,
+          `cartao-de-ponto-${registration}-${reference}.pdf`,
+          { name: 'PDF', extensions: ['pdf'] },
+          () => reportPdf(`/imprimir/${scope}/${userId}/${reference}`),
+        );
+      }),
+      adjustments: on(managementInputs.adjustments, core.management.adjustments),
+      decide: on(managementInputs.decide, core.management.decide),
+      suspicious: on(managementInputs.suspicious, core.management.suspicious),
+      voidEntry: on(managementInputs.voidEntry, core.management.voidEntry),
+      staff: on(nothing, () => core.management.staff()),
+      setAccess: on(managementInputs.setAccess, core.management.setAccess),
     },
     sync: {
       getState: on(nothing, () => core.sync.state()),

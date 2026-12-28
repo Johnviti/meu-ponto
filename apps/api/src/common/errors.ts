@@ -8,6 +8,7 @@ import {
 import type { ApiErrorBody } from '@meuponto/shared';
 import type { Response } from 'express';
 import type { z } from 'zod';
+import { NotFoundError, SetupError } from '../config.js';
 
 export class ApiException extends HttpException {
   constructor(
@@ -22,6 +23,8 @@ export class ApiException extends HttpException {
 export function parseBody<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
+  const custom = parsed.error.issues.find((i) => i.code === 'custom')?.message;
+  if (custom) throw new ApiException(400, 'VALIDATION', custom);
   const fields = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))].filter(Boolean);
   throw new ApiException(
     400,
@@ -51,6 +54,13 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     if (error instanceof ApiException) {
       response.status(error.getStatus()).json(error.getResponse());
+      return;
+    }
+    // Operação recusada com explicação para quem pediu (ex.: solicitação já decidida).
+    if (error instanceof SetupError) {
+      const [status, code] =
+        error instanceof NotFoundError ? [404, 'NOT_FOUND'] : [409, 'NOT_POSSIBLE'];
+      response.status(status).json({ code, message: error.message } satisfies ApiErrorBody);
       return;
     }
     // O body-parser lança erros do http-errors, que têm status mas não são HttpException.

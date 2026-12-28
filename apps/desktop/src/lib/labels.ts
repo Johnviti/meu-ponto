@@ -1,4 +1,12 @@
-import type { AdjustmentRequest, DayException, EventType, SyncStatus } from '@meuponto/shared';
+import type {
+  AdjustmentRequest,
+  CardStatus,
+  DayException,
+  EventType,
+  Role,
+  Situation,
+  SyncStatus,
+} from '@meuponto/shared';
 import type { ReportStatus, SyncItem } from './api';
 
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
@@ -40,6 +48,25 @@ export const REPORT_STATUS_LABELS: Record<ReportStatus, Label> = {
   outdated: { text: 'Refazer assinatura', tone: 'danger' },
 };
 
+/** O mesmo, para quem acompanha os cartões dos outros. */
+export const CARD_STATUS_LABELS: Record<CardStatus, Label> = {
+  open: { text: 'Em aberto', tone: 'neutral' },
+  not_applicable: { text: 'Não se aplica', tone: 'neutral' },
+  awaiting_signature: { text: 'Falta assinar', tone: 'warning' },
+  signed: { text: 'Assinado', tone: 'success' },
+  outdated: { text: 'Assinar de novo', tone: 'danger' },
+};
+
+export const SITUATION_LABELS: Record<Situation, Label> = {
+  working: { text: 'Trabalhando', tone: 'success' },
+  on_break: { text: 'Em almoço', tone: 'warning' },
+  finished: { text: 'Encerrou', tone: 'primary' },
+  not_started: { text: 'Sem entrada', tone: 'neutral' },
+  off: { text: 'De folga', tone: 'neutral' },
+};
+
+export const ROLE_LABELS: Record<Role, string> = { manager: 'Gestor', hr: 'RH' };
+
 export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentRequest['kind'], string> = {
   correction: 'Correção de marcação',
   inclusion: 'Inclusão de marcação',
@@ -48,7 +75,7 @@ export const ADJUSTMENT_KIND_LABELS: Record<AdjustmentRequest['kind'], string> =
 };
 
 export const ADJUSTMENT_STATUS_LABELS: Record<AdjustmentRequest['status'], Label> = {
-  pending: { text: 'Em análise pelo RH', tone: 'warning' },
+  pending: { text: 'Em análise', tone: 'warning' },
   approved: { text: 'Aprovada', tone: 'success' },
   rejected: { text: 'Recusada', tone: 'danger' },
 };

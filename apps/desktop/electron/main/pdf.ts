@@ -5,8 +5,8 @@ import { trust, webPreferences } from './window';
 
 const READY_TIMEOUT_MS = 20_000;
 
-/** Imprime a rota de impressão do renderer em uma janela que nunca aparece. */
-export async function reportPdf(reference: string): Promise<Uint8Array> {
+/** Imprime uma rota /imprimir do renderer em uma janela que nunca aparece. */
+export async function reportPdf(route: string): Promise<Uint8Array> {
   const window = new BrowserWindow({
     show: false,
     width: 1000,
@@ -15,7 +15,7 @@ export async function reportPdf(reference: string): Promise<Uint8Array> {
   });
   trust(window.webContents);
   try {
-    await window.loadURL(routeUrl(`/imprimir/cartao/${reference}`));
+    await window.loadURL(routeUrl(route));
     const deadline = Date.now() + READY_TIMEOUT_MS;
     for (;;) {
       const ready: unknown = await window.webContents.executeJavaScript(

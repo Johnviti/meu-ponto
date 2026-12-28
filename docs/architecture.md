@@ -8,21 +8,22 @@ Renderer (React)  ── window.meuPonto (preload) ──  Main (Node)  ── H
                                                     └ fila + worker de sincronização
 ```
 
-| Pasta                                             | Responsabilidade                                                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `packages/shared`                                 | Schemas (zod), tipos, regras de jornada, períodos e montagem do cartão. Sem dependência de Node ou navegador |
-| `apps/desktop/contract/ipc.ts`                    | Contrato entre telas e processo principal                                                                    |
-| `apps/desktop/electron`                           | Janela, bandeja, notificações, SQLite, sessão, sincronização, assinatura, PDF/CSV                            |
-| `apps/desktop/src`                                | Telas                                                                                                        |
-| `apps/api`                                        | Autenticação, sincronização, conferência das assinaturas, CLI administrativa                                 |
-| `database/local`, `database/remote`               | Migrations SQL numeradas (`001_nome.sql`)                                                                    |
+| Pasta                               | Responsabilidade                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `packages/shared`                   | Schemas (zod), tipos, regras de jornada, períodos e montagem do cartão. Sem dependência de Node ou navegador |
+| `apps/desktop/contract/ipc.ts`      | Contrato entre telas e processo principal                                                                    |
+| `apps/desktop/electron`             | Janela, bandeja, notificações, SQLite, sessão, sincronização, assinatura, PDF/CSV                            |
+| `apps/desktop/src`                  | Telas                                                                                                        |
+| `apps/api`                          | Autenticação, sincronização, conferência das assinaturas, CLI administrativa                                 |
+| `database/local`, `database/remote` | Migrations SQL numeradas (`001_nome.sql`)                                                                    |
 
 ## Decisões
 
 1. **`node:sqlite` em vez de `better-sqlite3`.** Já vem no Node do Electron: sem módulo nativo para recompilar.
 2. **As regras vivem só em `packages/shared`.** Desktop e API montam o mesmo cartão e chegam ao mesmo hash. É isso que permite ao servidor conferir uma assinatura feita offline.
 3. **PGlite quando `DATABASE_URL` está vazio** (desenvolvimento e testes). Mesmo SQL do PostgreSQL. Produção exige `DATABASE_URL`.
-4. **Sem painel web.** Cadastro de colaboradores, jornadas, feriados e decisão de ajustes são feitos pela CLI da API.
+4. **Sem painel web.** Gestor e RH trabalham no mesmo aplicativo (ver [Papéis e visões](#papéis-e-visões)). Cadastro de
+   colaboradores, jornadas, feriados e computadores continua na CLI da API.
 
 ## Marcação
 
@@ -44,14 +45,14 @@ aprovado mais recente de cada marcação original.
 
 Regras do push:
 
-| Situação                                                              | Resposta                                                                             |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| UUID novo e válido                                                    | `synced`                                                                             |
-| Mesmo UUID, mesmo conteúdo                                            | `synced` (idempotente)                                                               |
-| Mesmo UUID, conteúdo diferente                                        | `conflict`; o original permanece e a tentativa vai para a auditoria                  |
-| Outra marcação do mesmo tipo no mesmo dia (ex.: outro computador)     | `conflict`; **é gravada** com `conflict_reason`, nunca descartada                    |
-| Assinatura cujo hash não bate com o cartão recalculado no servidor    | `conflict`; é gravada com o motivo                                                   |
-| Dados inválidos, outro `userId`/`deviceId`, `source` diferente de `manual` | `rejected`                                                                      |
+| Situação                                                                   | Resposta                                                            |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| UUID novo e válido                                                         | `synced`                                                            |
+| Mesmo UUID, mesmo conteúdo                                                 | `synced` (idempotente)                                              |
+| Mesmo UUID, conteúdo diferente                                             | `conflict`; o original permanece e a tentativa vai para a auditoria |
+| Outra marcação do mesmo tipo no mesmo dia (ex.: outro computador)          | `conflict`; **é gravada** com `conflict_reason`, nunca descartada   |
+| Assinatura cujo hash não bate com o cartão recalculado no servidor         | `conflict`; é gravada com o motivo                                  |
+| Dados inválidos, outro `userId`/`deviceId`, `source` diferente de `manual` | `rejected`                                                          |
 
 O cliente envia antes de baixar, em ordem de criação. Uma assinatura espera as marcações e solicitações anteriores a
 ela, e solicitações posteriores esperam a assinatura: o servidor precisa conferi-la com os mesmos dados que foram
@@ -59,6 +60,29 @@ assinados. Marcações novas nunca esperam.
 
 Horários: guarda-se o horário local, o instante UTC, o offset e, à parte, `recorded_at_server`. O horário original
 nunca é substituído. Relógio suspeito só gera `clockSuspect` e `clockNote`.
+
+## Papéis e visões
+
+Todos são colaboradores e marcam o próprio ponto. Os papéis `manager` (gestor) e `hr` (RH) se somam a isso, e uma pessoa
+pode ter os dois. O menu mostra só as visões que ela tem:
+
+| Visão        | Quem            | O que faz                                                                                          |
+| ------------ | --------------- | -------------------------------------------------------------------------------------------------- |
+| Meu ponto    | todos           | Marca, confere, pede ajuste e assina. Funciona sem internet                                        |
+| Minha equipe | papel `manager` | Situação de agora, pedidos e cartões de quem **responde diretamente** a ele (`users.manager_id`)   |
+| RH           | papel `hr`      | O mesmo para todos, mais conferência e anulação de marcações suspeitas, papéis e gestor de cada um |
+
+- **Quem decide é a API.** O papel é lido do banco a cada chamada e conferido de novo dentro da transação que grava;
+  retirar um papel vale na hora. O aplicativo recebe os papéis no pull só para montar o menu.
+- Pessoa de fora da equipe responde 404, igual a um id que não existe.
+- Ninguém decide o próprio pedido, anula a própria marcação ou muda o próprio acesso, nem no RH. O primeiro RH é
+  definido pela CLI, e convém ter pelo menos dois.
+- Um pedido é decidido uma vez só, pelo gestor ou pelo RH, o que vier primeiro. Recusar exige explicação. A decisão
+  chega à pessoa com o nome de quem decidiu e fica em `audit_logs` com `actor_id`.
+- Não dá para tirar o papel de gestor de quem ainda tem equipe, nem para duas pessoas serem gestoras uma da outra.
+- As visões de gestor e RH **precisam de internet** e nada delas é gravado no computador, que pode ser compartilhado.
+  Só sai um arquivo se a pessoa salvar um PDF.
+- Quem está sem internet aparece com a última situação sincronizada.
 
 ## Cartão mensal e assinatura
 

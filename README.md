@@ -1,7 +1,8 @@
 # Meu Ponto
 
 Aplicativo Windows de controle de ponto para home office. Funciona sem internet, sincroniza com o servidor quando a
-conexão volta e, a cada mês, o colaborador confere e assina o próprio cartão de ponto.
+conexão volta e, a cada mês, o colaborador confere e assina o próprio cartão de ponto. Gestores e RH usam o mesmo
+aplicativo, com visões próprias: **Minha equipe** e **RH**.
 
 ## Rodar em desenvolvimento
 
@@ -21,7 +22,8 @@ Em outro terminal:
 pnpm dev:desktop
 ```
 
-Entre com o colaborador de demonstração, descrito em [docs/api.md](docs/api.md).
+Entre com `demo@meuponto.test` (colaboradora), `gestor@meuponto.test` ou `rh@meuponto.test`. A senha e o restante da
+equipe de demonstração estão em [docs/api.md](docs/api.md).
 
 ## Verificar
 
@@ -34,7 +36,7 @@ node scripts/e2e.mjs
 ```
 
 O último abre o aplicativo de verdade contra a API e percorre o fluxo da seção 12 da especificação: marcar com e sem
-internet, fechar e reabrir, assinar o cartão, reconectar e conferir o banco central.
+internet, fechar e reabrir, assinar o cartão, reconectar, conferir o banco central e decidir pedidos como gestor e RH.
 
 ## Gerar o instalador
 
@@ -53,7 +55,8 @@ Sem esse endereço a geração é recusada. Para testar só nesta máquina, com 
 1. Suba um PostgreSQL e a API com `NODE_ENV=production`, `DATABASE_URL` e `JWT_SECRET` (veja `.env.example`), atrás de
    um proxy HTTPS. As migrations rodam na partida.
 2. Cadastre empresa, colaboradores, jornadas e feriados pela CLI: `pnpm --filter @meuponto/api admin help`.
-3. Gere o instalador com o endereço do servidor e distribua.
+3. Defina o primeiro RH com `user:set-roles`. Ele define gestores e equipes pelo aplicativo.
+4. Gere o instalador com o endereço do servidor e distribua.
 
 Antes do uso oficial: assinar o instalador com certificado de código, e validar com o jurídico o enquadramento na
 Portaria MTP 671/2021 e na LGPD. A assinatura do cartão é eletrônica simples (senha + hash), não ICP-Brasil.

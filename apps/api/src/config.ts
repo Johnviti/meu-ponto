@@ -24,6 +24,8 @@ export interface AppConfig {
 
 /** Erro de configuração ou de operação: só a mensagem interessa a quem está no terminal. */
 export class SetupError extends Error {}
+/** Não existe, ou quem pediu não pode saber que existe. */
+export class NotFoundError extends SetupError {}
 
 const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 

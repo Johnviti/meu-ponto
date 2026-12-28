@@ -77,6 +77,7 @@ export function configFor(id: string, name: string): RemoteConfig {
       },
     ],
     exceptions: [],
+    roles: [],
   };
 }
 
@@ -103,6 +104,8 @@ export class FakeServer {
   verdicts = new Map<string, { status: 'conflict' | 'rejected'; reason: string }>();
   pageSize = 100;
   maxOperations = 50;
+  /** Respostas de /management, por método e caminho; o que faltar dá 404, como no servidor. */
+  readonly management: Record<string, { status?: number; body: unknown }> = {};
   serverTime: () => string;
   private access = new Map<string, string>();
   private refresh = new Map<string, string>();
@@ -162,6 +165,10 @@ export class FakeServer {
 
     const userId = this.access.get(authorization?.replace('Bearer ', '') ?? '');
     if (!userId) return unauthorized();
+    if (pathname.startsWith('/management/')) {
+      const answer = this.management[`${init.method ?? 'GET'} ${pathname.slice(12)}`];
+      if (answer) return json(answer.body, answer.status);
+    }
     if (pathname === '/sync/push') {
       const { operations } = pushRequestSchema.parse(body);
       if (operations.length > this.maxOperations)

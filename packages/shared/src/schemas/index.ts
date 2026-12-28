@@ -131,11 +131,16 @@ export const userProfileSchema = z.object({
   openingBankMinutes: z.number().int(),
 });
 
+/** Papéis além de colaborador, que todos têm. */
+export const roleSchema = z.enum(['manager', 'hr']);
+
 export const remoteConfigSchema = z.object({
   company: companySchema,
   user: userProfileSchema,
   schedules: z.array(workScheduleSchema),
   exceptions: z.array(dayExceptionSchema),
+  /** Ausente em configurações guardadas antes de os papéis existirem. */
+  roles: z.array(roleSchema).default([]),
 });
 
 // ---------- HTTP ----------

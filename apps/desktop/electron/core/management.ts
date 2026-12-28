@@ -1,0 +1,106 @@
+import {
+  accessRequestSchema,
+  adjustmentListSchema,
+  cardsSchema,
+  decisionRequestSchema,
+  doneSchema,
+  managedAdjustmentsSchema,
+  managementScopeSchema,
+  overviewSchema,
+  pendingCountSchema,
+  personCardSchema,
+  referenceSchema,
+  staffSchema,
+  suspiciousEntriesSchema,
+  uuidSchema,
+  voidRequestSchema,
+} from '@meuponto/shared';
+import { z } from 'zod';
+import { ApiError, type ApiClient } from './api-client';
+import { AppFailure } from './errors';
+import type { SessionService } from './session';
+
+const scoped = z.strictObject({ scope: managementScopeSchema });
+
+export const managementInputs = {
+  scoped,
+  cards: scoped.extend({ reference: referenceSchema }),
+  card: scoped.extend({ userId: uuidSchema, reference: referenceSchema.optional() }),
+  adjustments: scoped.extend({ list: adjustmentListSchema }),
+  decide: scoped.extend({ id: uuidSchema, answer: decisionRequestSchema }),
+  suspicious: z.strictObject({ reference: referenceSchema }),
+  voidEntry: z.strictObject({ id: uuidSchema, ...voidRequestSchema.shape }),
+  setAccess: z.strictObject({ userId: uuidSchema, access: accessRequestSchema }),
+};
+type Input<K extends keyof typeof managementInputs> = z.output<(typeof managementInputs)[K]>;
+
+/**
+ * Visões de gestor e RH: tudo vem do servidor na hora e nada fica guardado neste computador, que pode
+ * ser compartilhado. Marcar o próprio ponto não passa por aqui e segue funcionando sem internet.
+ */
+export class ManagementService {
+  /** Uma decisão pode ser sobre alguém que também usa este computador, e o papel pode ter mudado. */
+  onStale: () => void = () => {};
+
+  constructor(
+    private readonly api: ApiClient,
+    private readonly session: SessionService,
+  ) {}
+
+  pending = () => this.call('pending', pendingCountSchema);
+  overview = ({ scope }: Input<'scoped'>) => this.call(`${scope}/overview`, overviewSchema);
+  cards = ({ scope, reference }: Input<'cards'>) =>
+    this.call(`${scope}/cards?reference=${reference}`, cardsSchema);
+  card = ({ scope, userId, reference }: Input<'card'>) =>
+    this.call(
+      `${scope}/people/${userId}/card${reference ? `?reference=${reference}` : ''}`,
+      personCardSchema,
+    );
+  adjustments = ({ scope, list }: Input<'adjustments'>) =>
+    this.call(`${scope}/adjustments?list=${list}`, managedAdjustmentsSchema);
+  decide = ({ scope, id, answer }: Input<'decide'>) =>
+    this.send(`${scope}/adjustments/${id}/decision`, answer);
+  suspicious = ({ reference }: Input<'suspicious'>) =>
+    this.call(`hr/suspicious?reference=${reference}`, suspiciousEntriesSchema);
+  voidEntry = ({ id, reason }: Input<'voidEntry'>) =>
+    this.send(`hr/entries/${id}/void`, { reason });
+  staff = () => this.call('hr/staff', staffSchema);
+  setAccess = ({ userId, access }: Input<'setAccess'>) =>
+    this.send(`hr/staff/${userId}/access`, access);
+
+  private async send(path: string, body: unknown): Promise<null> {
+    await this.call(path, doneSchema, body);
+    return null;
+  }
+
+  private async call<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+    const session = this.session.require();
+    try {
+      const data = await this.session.authorized(session, (accessToken) =>
+        this.api.request(`${session.apiUrl}/management/${path}`, { accessToken, schema, body }),
+      );
+      // Saiu ou trocou de conta durante a espera: a resposta é de outra pessoa.
+      if (!this.session.isCurrent(session))
+        throw new AppFailure('UNAUTHENTICATED', 'Entre para continuar.');
+      return data;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) this.onStale();
+      throw failure(error);
+    }
+  }
+}
+
+function failure(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error;
+  const { status, message } = error;
+  if (status === null)
+    return new AppFailure(
+      'OFFLINE',
+      'Sem conexão com o servidor. Esta área precisa de internet; marcar o ponto, não.',
+    );
+  if (status === 401)
+    return new AppFailure('REAUTH', 'Sua sessão no servidor venceu. Entre novamente para ver.');
+  if (status === 403) return new AppFailure('FORBIDDEN', message);
+  if (status >= 400 && status < 500) return new AppFailure('VALIDATION', message);
+  return new AppFailure('INTERNAL', message);
+}

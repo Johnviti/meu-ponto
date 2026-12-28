@@ -9,16 +9,10 @@ import { useNow } from '@/hooks/use-now';
 import { useSession } from '@/hooks/use-session';
 import { useSyncState } from '@/hooks/use-sync-state';
 import { formatLongDate, greeting } from '@/lib/dates';
+import { pageAt } from '@/lib/views';
 import { ErrorBoundary } from './error-boundary';
 import { Sidebar } from './sidebar';
 import { Heading, Topbar } from './topbar';
-
-const TITLES: Record<string, [title: string, subtitle: string]> = {
-  historico: ['Histórico', 'Confira cada dia e peça correções'],
-  cartoes: ['Cartões de ponto', 'Um por mês, para conferir e assinar'],
-  sincronizacao: ['Sincronização', 'O que já está no servidor e o que falta enviar'],
-  preferencias: ['Preferências', 'Aplicativo, servidor e conta'],
-};
 
 /** Separado para que o relógio não redesenhe a página inteira a cada segundo. */
 function Greeting() {
@@ -38,8 +32,7 @@ export function Layout() {
   const [reauth, setReauth] = useState(false);
   const { pathname } = useLocation();
   const scroller = useRef<HTMLElement>(null);
-  const heading = TITLES[pathname.split('/')[1] ?? ''];
-  const title = heading?.[0] ?? 'Início';
+  const { to, title, subtitle } = pageAt(pathname);
 
   useEffect(() => {
     document.title = `${title} - Meu Ponto`;
@@ -48,10 +41,10 @@ export function Layout() {
 
   return (
     <div className="flex h-full print:block">
-      <Sidebar user={session.user} />
+      <Sidebar user={session.user} roles={session.roles} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar sync={sync}>
-          {heading ? <Heading title={heading[0]} subtitle={heading[1]} /> : <Greeting />}
+          {to === '/' ? <Greeting /> : <Heading title={title} subtitle={subtitle} />}
         </Topbar>
         <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1480px] space-y-4 px-6 pt-2 pb-6">

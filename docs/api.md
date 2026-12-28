@@ -17,7 +17,16 @@ Sem `DATABASE_URL`, os dados ficam em `apps/api/.pglite` (PostgreSQL embutido). 
 `database/remote/migrations` são aplicadas na partida, em uma transação. Para recomeçar do zero, pare a API e apague
 `apps/api/.pglite`.
 
-**Usuário de demonstração** (dados fictícios): `demo@meuponto.test`, senha `demo-ponto-2026`. O `seed:demo` pode ser
+**Equipe de demonstração** (dados fictícios), todos com a senha `demo-ponto-2026`:
+
+| E-mail                                      | Papéis       | Responde a |
+| ------------------------------------------- | ------------ | ---------- |
+| `demo@meuponto.test`                        | colaboradora | gestor     |
+| `gestor@meuponto.test`                      | gestor       | RH         |
+| `rh@meuponto.test`                          | gestora e RH | ninguém    |
+| `caio@meuponto.test`, `livia@meuponto.test` | colaborador  | gestor     |
+
+O `seed:demo` pode ser
 repetido: completa os dias úteis sem marcação até ontem e não altera o que já existe. Como a senha é pública, só roda no
 banco embutido: com `DATABASE_URL` definido ou `NODE_ENV=production`, é recusado.
 
@@ -66,14 +75,36 @@ Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os
 | `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                          |
 | `GET /sync/pull?cursor=` | `Bearer`; → `pullResponseSchema`. Repita com o novo cursor enquanto `hasMore` |
 
-| Status | Códigos                                                   | O que fazer                       |
-| ------ | --------------------------------------------------------- | --------------------------------- |
-| 400    | `VALIDATION`, `BAD_REQUEST`, `INVALID_CURSOR`             | Corrigir a requisição             |
-| 401    | `INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `INVALID_TOKEN` | Renovar o token ou entrar de novo |
-| 403    | `USER_INACTIVE`, `DEVICE_BLOCKED`, `DEVICE_NOT_ALLOWED`   | Procurar o administrador          |
-| 413    | `PAYLOAD_TOO_LARGE`                                       | Enviar um lote menor              |
-| 429    | `TOO_MANY_ATTEMPTS`                                       | Esperar um minuto                 |
-| 5xx    | `INTERNAL`, `UNAVAILABLE`                                 | Tentar de novo mais tarde         |
+Gestor e RH, sempre com `Bearer`. `:scope` é `team` (exige o papel `manager`; só quem responde a ele) ou `hr` (exige
+`hr`; todos). Os formatos estão em `packages/shared/src/schemas/management.ts`.
+
+| Rota                                                | Corpo / resposta                                   |
+| --------------------------------------------------- | -------------------------------------------------- |
+| `GET /management/pending`                           | Pedidos que esperam decisão em cada visão          |
+| `GET /management/:scope/overview`                   | Situação de agora e totais do período em curso     |
+| `GET /management/:scope/cards?reference=`           | Situação das assinaturas do período                |
+| `GET /management/:scope/people/:id/card?reference=` | O cartão de uma pessoa; sem `reference`, o atual   |
+| `GET /management/:scope/adjustments?list=`          | `pending` ou `decided`                             |
+| `POST /management/:scope/adjustments/:id/decision`  | `{ decision, note }`; `note` obrigatória na recusa |
+| `GET /management/hr/suspicious?reference=`          | Marcações para conferir                            |
+| `POST /management/hr/entries/:id/void`              | `{ reason }`                                       |
+| `GET /management/hr/staff`                          | Papéis, gestor e jornada de cada um                |
+| `POST /management/hr/staff/:id/access`              | `{ roles, managerId }`                             |
+
+O `overview` recalcula o banco de horas de cada pessoa. Com 200 pessoas e um ano de marcações, levou 4 s no banco
+embutido; por isso a tela do RH só se atualiza sozinha a cada 5 minutos.
+
+| Status | Códigos                                                   | O que fazer                            |
+| ------ | --------------------------------------------------------- | -------------------------------------- |
+| 400    | `VALIDATION`, `BAD_REQUEST`, `INVALID_CURSOR`             | Corrigir a requisição                  |
+| 401    | `INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `INVALID_TOKEN` | Renovar o token ou entrar de novo      |
+| 403    | `USER_INACTIVE`, `DEVICE_BLOCKED`, `DEVICE_NOT_ALLOWED`   | Procurar o administrador               |
+| 403    | `FORBIDDEN`, `OWN_RECORD`                                 | Falta o papel, ou é o próprio registro |
+| 404    | `NOT_FOUND`                                               | Não existe ou é de outra equipe        |
+| 409    | `NOT_POSSIBLE`                                            | Mostrar a mensagem e recarregar        |
+| 413    | `PAYLOAD_TOO_LARGE`                                       | Enviar um lote menor                   |
+| 429    | `TOO_MANY_ATTEMPTS`                                       | Esperar um minuto                      |
+| 5xx    | `INTERNAL`, `UNAVAILABLE`                                 | Tentar de novo mais tarde              |
 
 O corpo tem limite de **5 MB**. Um cartão assinado costuma ter de 10 a 30 KB, então um lote de 50 cabe com folga. Só um
 lote com vários textos perto do máximo de 500 KB passaria do limite; nesse caso, envie menos itens.
@@ -132,7 +163,15 @@ admin holiday:add 2027-01-01 "Confraternização Universal"
 admin leave:add --email nome@empresa.com --from 2027-02-01 --to 2027-02-15 --label "Férias"
 ```
 
-No fechamento:
+Papéis e equipes (depois do primeiro RH, dá para fazer pelo aplicativo, em RH > Acessos):
+
+```bash
+admin user:set-roles --email rh@empresa.com --roles hr            # hr, manager, os dois ou none
+admin user:set-roles --email gestor@empresa.com --roles manager
+admin user:set-manager --email nome@empresa.com --manager gestor@empresa.com   # ou none
+```
+
+O fechamento pode ser feito pelo RH no aplicativo (Solicitações, Conferência e Cartões) ou pela CLI:
 
 1. `adjustments:list` e `adjustments:approve <id> --by "Nome"`. A aprovação mostra o que está gravado (a marcação
    original, o novo horário e as outras marcações do dia) e pede confirmação. Compare com o motivo, que é texto livre do

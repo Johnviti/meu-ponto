@@ -7,8 +7,10 @@ import {
   localToUtc,
   periodOf,
   timeToMinutes,
+  type CardStatus,
   type Company,
   type DayException,
+  type Role,
   type TimeEntry,
   type UserProfile,
   type WorkSchedule,
@@ -16,20 +18,29 @@ import {
 import { hashPassword } from '../auth/password.js';
 import { revokeSessions } from '../auth/tokens.js';
 import { audit } from '../common/audit.js';
-import { SetupError } from '../config.js';
+import { NotFoundError, SetupError } from '../config.js';
 import { lockUser, type Database, type Queryable } from '../database/database.js';
 import {
   insertAdjustment,
   insertEntry,
   loadDay,
   loadRemoteConfig,
+  loadRoles,
   toAdjustment,
   toEntry,
   type AdjustmentRow,
   type EntryRow,
   type UserRow,
 } from '../sync/records.js';
-import { differingDays, formatDate, loadReport, localToday, timezoneAt } from '../sync/report.js';
+import {
+  cardStatus,
+  differingDays,
+  formatDate,
+  latestSignature,
+  loadReport,
+  localToday,
+  timezoneAt,
+} from '../sync/report.js';
 
 import { suspiciousEntries } from './queries.js';
 
@@ -217,8 +228,15 @@ export function leaveDays(from: string, to: string, kind: DayException['kind'], 
   return dateRange(from, to).map((date) => ({ date, kind, label }));
 }
 
-export interface Review {
+/** Quem decide: o nome informado na CLI, ou o usuário do aplicativo. */
+export interface Actor {
   by: string;
+  byId?: string;
+  /** Confere a permissão sobre o colaborador na mesma transação que grava; lança se não puder. */
+  authorize?: (tx: Queryable, userId: string) => Promise<void>;
+}
+
+export interface Review extends Actor {
   note: string | null;
 }
 
@@ -234,8 +252,9 @@ export async function reviewAdjustment(
       'select user_id from adjustment_requests where id = $1',
       [id],
     );
-    if (!owner) throw new SetupError('Solicitação não encontrada.');
+    if (!owner) throw new NotFoundError('Solicitação não encontrada.');
     await lockUser(tx, owner.user_id);
+    await review.authorize?.(tx, owner.user_id);
     const [row] = await tx.query<AdjustmentRow>('select * from adjustment_requests where id = $1', [
       id,
     ]);
@@ -246,6 +265,7 @@ export async function reviewAdjustment(
     await decide(tx, id, decision, review, now);
     await audit(tx, {
       actor: review.by,
+      actorId: review.byId ?? null,
       action: `adjustment.${decision}`,
       userId: owner.user_id,
       deviceId: row!.device_id,
@@ -352,13 +372,14 @@ async function voiding(tx: Queryable, target: TimeEntry, now: Date): Promise<Tim
 export async function voidEntry(
   db: Database,
   id: string,
-  { by, reason }: { by: string; reason: string },
+  { by, byId, authorize, reason }: Actor & { reason: string },
   now: Date,
 ): Promise<{ entry: TimeEntry; requestedByUser: boolean }> {
   return db.transaction(async (tx) => {
     const target = await entryById(tx, id);
-    if (!target) throw new SetupError('Marcação não encontrada.');
+    if (!target) throw new NotFoundError('Marcação não encontrada.');
     await lockUser(tx, target.userId);
+    await authorize?.(tx, target.userId);
     const entry = await voiding(tx, target, now);
     await insertEntry(tx, entry);
 
@@ -388,6 +409,7 @@ export async function voidEntry(
     await decide(tx, requestId, 'approved', { by, note: pending ? reason : null }, now);
     await audit(tx, {
       actor: by,
+      actorId: byId ?? null,
       action: 'time_entry.void',
       userId: target.userId,
       deviceId: target.deviceId,
@@ -399,64 +421,124 @@ export async function voidEntry(
 }
 
 export interface SignatureStatus {
-  name: string;
-  email: string;
-  status: 'em aberto' | 'não se aplica' | 'falta assinar' | 'assinado' | 'divergente';
+  user: UserRow;
+  status: CardStatus;
   detail: string;
+  signedAt: string | null;
   /** Marcações do período que aparecem em entries:suspicious. */
   suspicious: number;
 }
 
+/** managerId: só a equipe dele. Sem ele, todos os ativos. */
 export async function reportStatus(
-  db: Database,
+  db: Queryable,
   reference: string,
   now: Date,
+  managerId: string | null = null,
 ): Promise<SignatureStatus[]> {
   const users = await db.query<UserRow>(
-    "select * from users where status = 'active' order by name",
+    `select * from users where status = 'active' and ($1::uuid is null or manager_id = $1)
+     order by name, id`,
+    [managerId],
   );
-  const [company] = await db.query<{ closing_day: number }>(
-    'select closing_day from company_settings',
-  );
-  const period = periodOf(reference, company!.closing_day);
+  const { closingDay } = await loadCompany(db);
+  const period = periodOf(reference, closingDay);
   const suspicious = await suspiciousEntries(db, period);
   const result: SignatureStatus[] = [];
   for (const user of users) {
-    const { name, email } = user;
     const { schedules } = await loadRemoteConfig(db, user.id);
     const count = suspicious.filter((e) => e.userId === user.id).length;
-    const add = (status: SignatureStatus['status'], detail = '') =>
-      result.push({ name, email, status, detail, suspicious: count });
+    const add = (status: CardStatus, detail = '', signedAt: string | null = null) =>
+      result.push({ user, status, detail, signedAt, suspicious: count });
     if (user.tracking_start_date > period.end) {
-      add('não se aplica', `controle inicia em ${formatDate(user.tracking_start_date)}`);
+      add('not_applicable', `controle inicia em ${formatDate(user.tracking_start_date)}`);
       continue;
     }
     if (period.end >= localToday(now, schedules)) {
-      add('em aberto', `encerra em ${formatDate(period.end)}`);
+      add('open', `encerra em ${formatDate(period.end)}`);
       continue;
     }
-    // A última gravada: signed_at vem do relógio do computador do colaborador.
-    const [signature] = await db.query<{
-      report_hash: string;
-      report_snapshot: string;
-      signed_at: string;
-    }>(
-      `select report_hash, report_snapshot, signed_at from report_signatures
-       where user_id = $1 and reference = $2 order by change_seq desc limit 1`,
-      [user.id, reference],
-    );
+    const signature = await latestSignature(db, user.id, reference);
     if (!signature) {
-      add('falta assinar');
+      add('awaiting_signature');
       continue;
     }
     const server = await loadReport(db, user.id, reference, now);
-    if (server.hash === signature.report_hash) add('assinado', `em ${signature.signed_at}`);
-    else {
-      const days = differingDays(signature.report_snapshot, server.canonical).map(formatDate);
-      add('divergente', days.length ? `dias ${days.join(', ')}` : 'cadastro, jornada ou saldo');
-    }
+    const status = cardStatus(server, signature);
+    const days =
+      status === 'outdated'
+        ? differingDays(signature.reportSnapshot, server.canonical).map(formatDate)
+        : null;
+    const detail = !days
+      ? ''
+      : days.length
+        ? `${days.length === 1 ? 'dia' : 'dias'} ${days.join(', ')}`
+        : 'cadastro, jornada ou saldo';
+    add(status, detail, signature.signedAtUtc);
   }
   return result;
+}
+
+/** O que for omitido não muda. */
+export async function setAccess(
+  db: Database,
+  userId: string,
+  input: { roles?: Role[]; managerId?: string | null },
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    // Papel e equipe dependem de mais de uma pessoa: uma mudança por vez.
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('meuponto:access', 0))");
+    await actor.authorize?.(tx, userId);
+    const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+    if (!user) throw new NotFoundError('Colaborador não encontrado.');
+    const before = { roles: await loadRoles(tx, userId), managerId: user.manager_id };
+    const roles = input.roles ? [...new Set(input.roles)] : before.roles;
+    const managerId = input.managerId === undefined ? before.managerId : input.managerId;
+
+    if (managerId && managerId !== before.managerId) await checkManager(tx, user, managerId);
+    if (before.roles.includes('manager') && !roles.includes('manager')) {
+      const [team] = await tx.query<{ total: number }>(
+        "select count(*)::int as total from users where manager_id = $1 and status = 'active'",
+        [userId],
+      );
+      if (team!.total)
+        throw new SetupError(
+          `${user.name} ainda é gestor de ${team!.total} pessoa(s). Troque o gestor delas antes.`,
+        );
+    }
+
+    await tx.query('update users set manager_id = $2 where id = $1', [userId, managerId]);
+    await tx.query('delete from user_roles where user_id = $1 and role <> all($2::text[])', [
+      userId,
+      roles,
+    ]);
+    for (const role of roles)
+      await tx.query(
+        'insert into user_roles (user_id, role) values ($1, $2) on conflict do nothing',
+        [userId, role],
+      );
+    await audit(tx, {
+      actor: actor.by,
+      actorId: actor.byId ?? null,
+      action: 'user.access',
+      userId,
+      detail: { before, after: { roles, managerId } },
+    });
+  });
+}
+
+async function checkManager(tx: Queryable, user: UserRow, managerId: string): Promise<void> {
+  if (managerId === user.id) throw new SetupError('Ninguém pode ser gestor de si mesmo.');
+  const [manager] = await tx.query<UserRow>('select * from users where id = $1', [managerId]);
+  if (!manager) throw new NotFoundError('Gestor não encontrado.');
+  if (manager.status !== 'active') throw new SetupError(`${manager.name} está inativo.`);
+  if (!(await loadRoles(tx, managerId)).includes('manager'))
+    throw new SetupError(`${manager.name} não tem o papel de gestor.`);
+  if (manager.manager_id === user.id)
+    throw new SetupError(
+      `${manager.name} responde a ${user.name}: um aprovaria os pedidos do outro.`,
+    );
 }
 
 export interface DeviceRow {

@@ -6,10 +6,12 @@ import {
   formatMinutes,
   periodOf,
   referenceSchema,
+  roleSchema,
   timeSchema,
   toLocal,
   userProfileSchema,
   uuidSchema,
+  type CardStatus,
 } from '@meuponto/shared';
 import { z } from 'zod';
 import { SetupError, type AppConfig } from '../config.js';
@@ -26,6 +28,7 @@ import {
   loadCompany,
   reportStatus,
   reviewAdjustment,
+  setAccess,
   setCompany,
   setDeviceStatus,
   setPassword,
@@ -43,7 +46,13 @@ import {
   findEntry,
   suspiciousEntries,
 } from './queries.js';
-import { assertSeedAllowed, DEMO_EMAIL, seedDemo } from './seed.js';
+import {
+  assertSeedAllowed,
+  DEMO_EMAIL,
+  DEMO_HR_EMAIL,
+  DEMO_MANAGER_EMAIL,
+  seedDemo,
+} from './seed.js';
 
 export const HELP = `Uso: pnpm --filter @meuponto/api admin <comando> [opções]
 
@@ -56,6 +65,8 @@ Empresa e colaboradores
   user:set-password    --email
   user:deactivate      --email
   user:activate        --email
+  user:set-roles       --email --roles manager,hr|none   gestor e RH; colaborador todos já são
+  user:set-manager     --email --manager <e-mail>|none   quem decide os pedidos da pessoa
 
 Jornada, feriados e férias
   schedule:set         --email --from AAAA-MM-DD [--code 01] [--days 1,2,3,4,5] (0 = domingo)
@@ -157,6 +168,15 @@ function command<O extends z.ZodRawShape, P extends z.ZodRawShape>(
     },
   };
 }
+
+const CARD_STATUS: Record<CardStatus, string> = {
+  open: 'em aberto',
+  not_applicable: 'não se aplica',
+  awaiting_signature: 'falta assinar',
+  signed: 'assinado',
+  outdated: 'divergente',
+};
+const ROLES = { manager: 'gestor', hr: 'RH' };
 
 const review = (decision: 'approved' | 'rejected') =>
   command(
@@ -265,8 +285,11 @@ export const commands: Record<string, Command> = {
     },
   ),
   'user:list': command({}, {}, async ({ db, out }) => {
-    const users = await db.query<UserRow & { schedule: string | null }>(
-      `select u.*, (select expected_start || '-' || expected_end from work_schedules s where s.user_id = u.id
+    const users = await db.query<
+      UserRow & { schedule: string | null; manager: string | null; roles: (keyof typeof ROLES)[] }
+    >(
+      `select u.*, (select name from users m where m.id = u.manager_id) as manager,
+         array(select role from user_roles r where r.user_id = u.id order by role desc) as roles, (select expected_start || '-' || expected_end from work_schedules s where s.user_id = u.id
          and s.effective_from <= current_date order by effective_from desc, version desc limit 1) as schedule
        from users u order by name`,
     );
@@ -276,6 +299,8 @@ export const commands: Record<string, Command> = {
         email: u.email,
         matrícula: u.registration,
         situação: u.status === 'active' ? 'ativo' : 'inativo',
+        papéis: ['colaborador', ...u.roles.map((r) => ROLES[r])].join(', '),
+        gestor: u.manager ?? '-',
         jornada: u.schedule ?? 'não definida',
         início: formatDate(u.tracking_start_date),
         'saldo inicial': formatMinutes(u.opening_bank_minutes),
@@ -289,6 +314,37 @@ export const commands: Record<string, Command> = {
   }),
   'user:deactivate': userStatus('inactive', 'Colaborador desativado e sessões encerradas.'),
   'user:activate': userStatus('active', 'Colaborador ativado.'),
+  'user:set-roles': command(
+    {},
+    {
+      email,
+      roles: z
+        .string()
+        .transform((v) => (v === 'none' ? [] : v.split(',')))
+        .pipe(z.array(roleSchema)),
+    },
+    async ({ db, out }, input) => {
+      const user = await findUser(db, input.email);
+      await setAccess(db, user.id, { roles: input.roles }, { by: 'cli' });
+      out.line(
+        `${user.name}: ${['colaborador', ...input.roles.map((r) => ROLES[r])].join(', ')}. O aplicativo mostra a mudança na próxima sincronização.`,
+      );
+    },
+  ),
+  'user:set-manager': command(
+    {},
+    { email, manager: z.union([z.literal('none'), email]) },
+    async ({ db, out }, input) => {
+      const user = await findUser(db, input.email);
+      const manager = input.manager === 'none' ? null : await findUser(db, input.manager);
+      await setAccess(db, user.id, { managerId: manager?.id ?? null }, { by: 'cli' });
+      out.line(
+        manager
+          ? `${user.name} agora responde a ${manager.name}.`
+          : `${user.name} ficou sem gestor.`,
+      );
+    },
+  ),
   'schedule:set': command(
     {},
     {
@@ -374,10 +430,10 @@ export const commands: Record<string, Command> = {
     async ({ db, config, out }, { reference }) => {
       out.table(
         (await reportStatus(db, reference, config.now())).map((r) => ({
-          nome: r.name,
-          email: r.email,
-          situação: r.status,
-          detalhe: r.detail,
+          nome: r.user.name,
+          email: r.user.email,
+          situação: CARD_STATUS[r.status],
+          detalhe: r.signedAt && !r.detail ? `em ${r.signedAt}` : r.detail,
           suspeitas: r.suspicious,
         })),
       );
@@ -448,7 +504,7 @@ export const commands: Record<string, Command> = {
     ...command({}, {}, async ({ db, config, out }) => {
       const { created } = await seedDemo(db, config);
       out.line(
-        `Demonstração pronta: ${created} marcações novas para ${DEMO_EMAIL}. A senha está em docs/api.md.`,
+        `Demonstração pronta: ${created} marcações novas. Entre com ${DEMO_EMAIL}, ${DEMO_MANAGER_EMAIL} ou ${DEMO_HR_EMAIL}; a senha está em docs/api.md.`,
       );
     }),
   },

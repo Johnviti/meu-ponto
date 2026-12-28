@@ -9,6 +9,12 @@ import { loginThrottlers } from './auth/login-throttler.guard.js';
 import { ApiException, ApiExceptionFilter } from './common/errors.js';
 import { APP_CONFIG, type AppConfig } from './config.js';
 import { DATABASE, type Database } from './database/database.js';
+import {
+  HrController,
+  ManagementController,
+  PendingController,
+} from './management/management.controller.js';
+import { ManagementService } from './management/management.service.js';
 import { PullService } from './sync/pull.service.js';
 import { PushService } from './sync/push.service.js';
 import { SyncController } from './sync/sync.controller.js';
@@ -42,7 +48,14 @@ export class AppModule {
         }),
         ThrottlerModule.forRoot(loginThrottlers(config)),
       ],
-      controllers: [HealthController, AuthController, SyncController],
+      controllers: [
+        HealthController,
+        AuthController,
+        SyncController,
+        PendingController,
+        HrController,
+        ManagementController,
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: DATABASE, useValue: db },
@@ -50,6 +63,7 @@ export class AppModule {
         AuthService,
         PushService,
         PullService,
+        ManagementService,
       ],
     };
   }

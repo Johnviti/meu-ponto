@@ -86,7 +86,7 @@ export class SessionService {
     const config = this.active && this.store.getConfig(this.active.userId);
     if (!this.active || !config) return null;
     const { deviceStatus, needsReauth } = this.active;
-    return { user: config.user, deviceStatus, needsReauth };
+    return { user: config.user, deviceStatus, needsReauth, roles: config.roles };
   }
 
   private persist(session: ActiveSession): void {

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { SYNC_STATUSES } from '../constants/index.js';
 import type * as s from '../schemas/index.js';
+import type * as m from '../schemas/management.js';
 
 export type EventType = z.infer<typeof s.eventTypeSchema>;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
@@ -23,3 +24,22 @@ export type PushResult = z.infer<typeof s.pushResultSchema>;
 export type PushResponse = z.infer<typeof s.pushResponseSchema>;
 export type PullResponse = z.infer<typeof s.pullResponseSchema>;
 export type ApiErrorBody = z.infer<typeof s.apiErrorSchema>;
+
+export type Role = z.infer<typeof s.roleSchema>;
+export type ManagementScope = z.infer<typeof m.managementScopeSchema>;
+export type Person = z.infer<typeof m.personSchema>;
+export type PendingCount = z.infer<typeof m.pendingCountSchema>;
+export type Situation = z.infer<typeof m.situationSchema>;
+export type OverviewPerson = z.infer<typeof m.overviewPersonSchema>;
+export type Overview = z.infer<typeof m.overviewSchema>;
+export type CardStatus = z.infer<typeof m.cardStatusSchema>;
+export type Cards = z.infer<typeof m.cardsSchema>;
+export type PersonCard = z.infer<typeof m.personCardSchema>;
+export type ManagedAdjustment = z.infer<typeof m.managedAdjustmentSchema>;
+export type ManagedAdjustments = z.infer<typeof m.managedAdjustmentsSchema>;
+export type AdjustmentList = z.infer<typeof m.adjustmentListSchema>;
+export type DecisionRequest = z.infer<typeof m.decisionRequestSchema>;
+export type SuspiciousEntry = z.infer<typeof m.suspiciousEntrySchema>;
+export type SuspiciousEntries = z.infer<typeof m.suspiciousEntriesSchema>;
+export type Staff = z.infer<typeof m.staffSchema>;
+export type AccessRequest = z.infer<typeof m.accessRequestSchema>;

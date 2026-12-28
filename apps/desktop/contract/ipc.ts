@@ -1,11 +1,22 @@
 import type {
+  AccessRequest,
+  AdjustmentList,
   AdjustmentRequest,
+  Cards,
   DaySummary,
   EventType,
   JourneyState,
+  ManagedAdjustments,
+  ManagementScope,
   MonthlyReport,
+  Overview,
+  PendingCount,
   Period,
+  PersonCard,
   ReportSignature,
+  Role,
+  Staff,
+  SuspiciousEntries,
   SyncStatus,
   UserProfile,
 } from '@meuponto/shared';
@@ -16,6 +27,10 @@ export type ErrorCode =
   | 'UNAUTHENTICATED'
   | 'INVALID_CREDENTIALS'
   | 'OFFLINE'
+  /** O servidor pede novo login; só afeta o que depende dele. */
+  | 'REAUTH'
+  /** O papel foi retirado. */
+  | 'FORBIDDEN'
   | 'INVALID_ACTION'
   | 'VALIDATION'
   | 'REPORT_CHANGED'
@@ -37,6 +52,8 @@ export interface Session {
   deviceStatus: 'primary' | 'secondary';
   /** Servidor recusou o token: continua marcando ponto, mas precisa entrar de novo para sincronizar. */
   needsReauth: boolean;
+  /** Além de colaborador, que todos são. Só decide o que aparece: o servidor confere cada chamada. */
+  roles: Role[];
 }
 
 export interface SyncState {
@@ -172,6 +189,38 @@ export interface MeuPontoApi {
       password: string;
     }): Promise<Result<ReportDetail>>;
     exportPdf(input: { reference: string }): Promise<Result<{ path: string }>>;
+  };
+  /** Visões de gestor (scope team) e RH (scope hr). Precisam de internet; nada fica guardado aqui. */
+  management: {
+    pending(): Promise<Result<PendingCount>>;
+    overview(input: { scope: ManagementScope }): Promise<Result<Overview>>;
+    cards(input: { scope: ManagementScope; reference: string }): Promise<Result<Cards>>;
+    /** Sem reference, o período em curso. */
+    card(input: {
+      scope: ManagementScope;
+      userId: string;
+      reference?: string;
+    }): Promise<Result<PersonCard>>;
+    exportCardPdf(input: {
+      scope: ManagementScope;
+      userId: string;
+      reference: string;
+    }): Promise<Result<{ path: string }>>;
+    adjustments(input: {
+      scope: ManagementScope;
+      list: AdjustmentList;
+    }): Promise<Result<ManagedAdjustments>>;
+    /** Recusar exige note. */
+    decide(input: {
+      scope: ManagementScope;
+      id: string;
+      answer: { decision: 'approved' | 'rejected'; note?: string };
+    }): Promise<Result<null>>;
+    /** Daqui para baixo, só RH. */
+    suspicious(input: { reference: string }): Promise<Result<SuspiciousEntries>>;
+    voidEntry(input: { id: string; reason: string }): Promise<Result<null>>;
+    staff(): Promise<Result<Staff>>;
+    setAccess(input: { userId: string; access: AccessRequest }): Promise<Result<null>>;
   };
   sync: {
     getState(): Promise<Result<SyncState>>;
