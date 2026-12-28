@@ -6,7 +6,12 @@ Windows não é hospedado: cada um instala no próprio computador.
 ## O que esperar do plano gratuito
 
 - O Render desliga a API depois de 15 minutos sem uso e leva perto de um minuto para religar. Marcar o ponto não espera:
-  a marcação é gravada no computador e enviada quando a API responder. Só o login e as telas de gestor e RH esperam.
+  a marcação é gravada no computador e enviada quando a API responder. Só o login e as telas de gestor e RH esperariam,
+  e por isso o aplicativo acorda a API ao abrir (inclusive com o Windows) e a mantém acordada enquanto alguém usa o
+  computador. A senha só é pedida no primeiro acesso de cada computador, depois de **Sair da conta** ou após 60 dias
+  sem uso.
+- As 750 horas grátis do Render são da conta inteira e se dividem entre todos os serviços gratuitos dela. Mantida
+  acordada só no horário de trabalho, a API gasta perto de 220 por mês.
 - O Neon dorme depois de 5 minutos sem consultas e conta as horas acordado. Por isso `GET /health` não consulta o banco e
   o aplicativo, sem nada para enviar, só busca novidades a cada 15 minutos e com alguém no computador.
 - Se a cota do mês acabar, a sincronização para até o mês seguinte. O ponto continua funcionando e guardado em cada

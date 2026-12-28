@@ -274,3 +274,26 @@ describe('sessão', () => {
     expect(h.reopen().session.view()).toMatchObject({ needsReauth: true });
   });
 });
+
+describe('servidor que dorme', () => {
+  const wakes = (h: Harness) => h.server.requests.filter((r) => r.url.endsWith('/health'));
+
+  it('é acordado antes do login, sem token e sem repetir em seguida', async () => {
+    const h = new Harness();
+    h.open();
+    await h.core.wake();
+    await h.core.wake();
+    expect(wakes(h)).toHaveLength(1);
+    expect(wakes(h)[0]!.authorization).toBeNull();
+    h.clock.advance(10 * 60_000);
+    await h.core.wake();
+    expect(wakes(h)).toHaveLength(2);
+  });
+
+  it('sem internet a tentativa falha em silêncio', async () => {
+    const h = new Harness();
+    h.open();
+    h.offline();
+    await expect(h.core.wake()).resolves.toBeUndefined();
+  });
+});

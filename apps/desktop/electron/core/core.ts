@@ -1,5 +1,6 @@
 import type { DeviceInfo } from '@meuponto/shared';
 import { join } from 'node:path';
+import { z } from 'zod';
 import type { SyncState } from '../../contract/ipc';
 import { AdjustmentService } from './adjustments';
 import { ApiClient, type FetchLike } from './api-client';
@@ -34,6 +35,9 @@ export interface Recovery extends RecoveryNotice {
   /** Itens não enviados que voltaram das cópias pessoais. */
   recoveredCount: number;
 }
+
+/** Abrir a janela várias vezes seguidas não vira uma rajada de chamadas. */
+const WAKE_GAP_MS = 60_000;
 
 export type Core = ReturnType<typeof createCore>;
 
@@ -73,6 +77,8 @@ export function createCore(options: CoreOptions) {
   const journey = new JourneyService(store, session, reports, clock, guard);
   const adjustments = new AdjustmentService(store, session, reports);
   const management = new ManagementService(api, session);
+
+  let lastWake = -Infinity;
 
   const listeners = {
     dataChanged: () => {},
@@ -152,6 +158,15 @@ export function createCore(options: CoreOptions) {
         items: sync.items(),
         needsReauth: active.needsReauth,
       }).filter((r) => store.claimNotification(userId, today, r.key));
+    },
+    /**
+     * Acorda um servidor que dorme sem uso, antes que alguém precise esperar por ele. Vale também
+     * sem ninguém conectado: é na tela de entrada que a espera aparece. Não consulta o banco.
+     */
+    async wake(): Promise<void> {
+      if (clock.monotonic() - lastWake < WAKE_GAP_MS) return;
+      lastWake = clock.monotonic();
+      await api.request(`${settings.get().apiUrl}/health`, { schema: z.unknown() }).catch(() => {});
     },
     /** A cópia de quem está usando o app. */
     localBackup: {

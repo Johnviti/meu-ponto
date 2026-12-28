@@ -18,6 +18,8 @@ const SYNC_TICK_MS = 60_000;
  */
 const REFRESH_INTERVAL_MS = 15 * 60_000;
 const IDLE_AFTER_SECONDS = 5 * 60;
+/** O Render gratuito dorme depois de 15 minutos sem chamadas. */
+const KEEP_AWAKE_INTERVAL_MS = 10 * 60_000;
 const NETWORK_POLL_MS = 5_000;
 const REMINDER_INTERVAL_MS = 30_000;
 const BACKUP_INTERVAL_MS = 60 * 60_000;
@@ -78,6 +80,7 @@ function start(): void {
 
   const window = new MainWindow({
     closeToTray: () => core.settings.get().closeToTray,
+    onShow: () => void core.wake(),
     onHidden: () => {
       if (core.store.getMeta('trayNoticeShown')) return;
       core.store.setMeta('trayNoticeShown', '1');
@@ -150,17 +153,25 @@ function start(): void {
   const periodicSync = guarded(() => {
     const waiting = core.sync.state().pendingCount > 0;
     const stale = Date.now() - lastPeriodicSync >= REFRESH_INTERVAL_MS;
-    if (!waiting && !(stale && powerMonitor.getSystemIdleTime() < IDLE_AFTER_SECONDS)) return;
+    if (!waiting && !(stale && inUse())) return;
     lastPeriodicSync = Date.now();
     void core.sync.request(false);
   });
+  const inUse = () => powerMonitor.getSystemIdleTime() < IDLE_AFTER_SECONDS;
+  const keepAwake = guarded(() => {
+    if (inUse()) void core.wake();
+  });
   const timers = [
+    setInterval(keepAwake, KEEP_AWAKE_INTERVAL_MS),
     setInterval(periodicSync, SYNC_TICK_MS),
     setInterval(watchNetwork, NETWORK_POLL_MS),
     setInterval(remind, REMINDER_INTERVAL_MS),
     setInterval(backup, BACKUP_INTERVAL_MS),
   ];
-  powerMonitor.on('resume', () => void core.sync.request());
+  powerMonitor.on('resume', () => {
+    void core.wake();
+    void core.sync.request();
+  });
 
   app.on('second-instance', (_event, argv) => {
     if (!argv.includes(MINIMIZED_FLAG)) window.show();
@@ -173,6 +184,8 @@ function start(): void {
   if (!process.argv.includes(MINIMIZED_FLAG)) window.show();
   if (core.recovery) warnRecovery(core.recovery);
   backup();
+  // Também quando abre escondido, com o Windows: quando a pessoa chegar, o servidor já acordou.
+  void core.wake();
   void core.sync.request();
   remind();
 }

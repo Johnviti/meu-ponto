@@ -29,7 +29,9 @@ const began = Date.now();
 
 let mode = 'on';
 let dropped = 0;
+let woken = 0;
 const proxy = http.createServer((req, res) => {
+  if (req.url === '/health') woken++;
   if (mode === 'off') return req.socket.destroy();
   const lose = mode === 'lose-push' && req.url === '/sync/push';
   const upstream = http.request(
@@ -162,6 +164,7 @@ try {
   step('API no ar e semeada');
 
   await launch();
+  await until('servidor acordado antes do login', async () => woken > 0);
   await signIn(demo.email);
   await button('Iniciar expediente').waitFor({ timeout: 20_000 });
   await shot('real-inicio');

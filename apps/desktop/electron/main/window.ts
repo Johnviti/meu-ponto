@@ -52,7 +52,13 @@ export class MainWindow {
   private window: BrowserWindow | null = null;
   private quitting = false;
 
-  constructor(private readonly options: { closeToTray: () => boolean; onHidden: () => void }) {
+  constructor(
+    private readonly options: {
+      closeToTray: () => boolean;
+      onHidden: () => void;
+      onShow: () => void;
+    },
+  ) {
     app.on('before-quit', () => (this.quitting = true));
   }
 
@@ -62,6 +68,7 @@ export class MainWindow {
 
   /** Mostra a janela, criando se preciso, e opcionalmente navega. */
   show(route?: string): void {
+    this.options.onShow();
     const window = this.window;
     if (!window) {
       this.create(route ?? '/');
