@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler", "lib": ["ES2023", "DOM"], "types": ["node"], "noEmit": true },
+  "include": ["electron", "contract", "test", "electron.vite.config.ts", "vitest.config.ts"]
+}

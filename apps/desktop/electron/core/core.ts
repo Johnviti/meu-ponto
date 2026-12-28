@@ -1,0 +1,136 @@
+import type { DeviceInfo } from '@meuponto/shared';
+import type { SyncState } from '../../contract/ipc';
+import { AdjustmentService } from './adjustments';
+import { ApiClient, type FetchLike } from './api-client';
+import { ClockGuard, type Clock } from './clock';
+import { reportCsv } from './csv';
+import { dailyBackup, openDatabase, type RecoveryNotice } from './database';
+import { JourneyService } from './journey';
+import { migrations as bundled, type Migration } from './migrations';
+import { dueReminders, type Reminder } from './reminders';
+import { ReportService } from './reports';
+import { SessionService, type Vault } from './session';
+import { SettingsService } from './settings';
+import { Store } from './store';
+import { SyncService } from './sync';
+
+export interface CoreOptions {
+  dbPath: string;
+  backupDir: string;
+  clock: Clock;
+  fetch: FetchLike;
+  vault: Vault;
+  isOnline: () => boolean;
+  device: Omit<DeviceInfo, 'id'>;
+  defaultApiUrl: string;
+  migrations?: readonly Migration[];
+  random?: () => number;
+}
+
+export type Core = ReturnType<typeof createCore>;
+
+/** Monta os serviços sem tocar em Electron; os testes usam exatamente isto. */
+export function createCore(options: CoreOptions) {
+  const { clock } = options;
+  const { db, recovery } = openDatabase({
+    path: options.dbPath,
+    backupDir: options.backupDir,
+    migrations: options.migrations ?? bundled,
+    now: () => clock.now(),
+  });
+  const store = new Store(db);
+  const settings = new SettingsService(store, options.defaultApiUrl);
+  const api = new ApiClient(options.fetch);
+  const guard = new ClockGuard(clock);
+  const session = new SessionService(store, api, settings, options.vault, options.device);
+  const sync = new SyncService(
+    store,
+    api,
+    session,
+    clock,
+    guard,
+    options.isOnline,
+    options.random ?? Math.random,
+  );
+  const reports = new ReportService(store, session, clock);
+  const journey = new JourneyService(store, session, reports, clock, guard);
+  const adjustments = new AdjustmentService(store, session, reports);
+
+  const listeners = {
+    dataChanged: () => {},
+    syncState: (_state: SyncState) => {},
+  };
+  /** Algo entrou na fila: avisa a tela e envia em segundo plano. */
+  const queued = <T>(result: T): T => {
+    listeners.dataChanged();
+    listeners.syncState(sync.state());
+    void sync.request();
+    return result;
+  };
+
+  store.onReportDataChanged = (userId, from) => reports.invalidate(userId, from);
+  sync.onDataChanged = () => listeners.dataChanged();
+  sync.onState = (state) => listeners.syncState(state);
+  session.firstPull = (s) => sync.pull(s);
+  session.onChange = () => {
+    sync.reset();
+    listeners.dataChanged();
+    listeners.syncState(sync.state());
+    void sync.request();
+  };
+
+  return {
+    recovery: recovery as RecoveryNotice | null,
+    listeners,
+    store,
+    session,
+    sync,
+    settings: {
+      get: () => settings.get(),
+      update: (input: Parameters<SettingsService['update']>[0]) => {
+        const before = settings.get();
+        const after = settings.update(input);
+        if (after.apiUrl !== before.apiUrl) session.detach();
+        return after;
+      },
+    },
+    reports: {
+      list: () => reports.list(),
+      get: (reference: string) => reports.detail(reference),
+      sign: async (input: Parameters<ReportService['sign']>[0]) =>
+        queued(await reports.sign(input)),
+    },
+    journey: {
+      dashboard: () => journey.dashboard(),
+      punch: (eventType: Parameters<JourneyService['punch']>[0]) =>
+        queued(journey.punch(eventType)),
+    },
+    adjustments: {
+      create: (input: Parameters<AdjustmentService['create']>[0]) =>
+        queued(adjustments.create(input)),
+    },
+    history: {
+      period: (reference: string) => reports.period(reference),
+      csv: (reference: string) => reportCsv(reports.period(reference).report),
+    },
+    /** Notificações que devem sair agora. Cada uma sai no máximo uma vez por dia, mesmo reiniciando. */
+    takeReminders(): Reminder[] {
+      const active = session.current();
+      const preferences = settings.get();
+      if (!active || !preferences.notificationsEnabled || !session.view()) return [];
+      const { userId, nowLocal, today } = reports.context();
+      return dueReminders({
+        dashboard: journey.dashboard(),
+        nowLocal,
+        settings: preferences,
+        items: sync.items(),
+        needsReauth: active.needsReauth,
+      }).filter((r) => store.claimNotification(userId, today, r.key));
+    },
+    backup: () => dailyBackup(db, options.backupDir, clock.now()),
+    close: () => {
+      sync.stop();
+      db.close();
+    },
+  };
+}

@@ -1,0 +1,185 @@
+# API
+
+NestJS + PostgreSQL. O protocolo de sincronização e assinatura está em [architecture.md](architecture.md); aqui fica
+o que é preciso para subir, administrar e integrar.
+
+## Subir em desenvolvimento
+
+```bash
+pnpm install
+pnpm build:shared
+pnpm --filter @meuponto/api build
+pnpm --filter @meuponto/api admin seed:demo   # opcional, com a API parada
+pnpm --filter @meuponto/api start             # http://127.0.0.1:3333
+```
+
+Sem `DATABASE_URL`, os dados ficam em `apps/api/.pglite` (PostgreSQL embutido). As migrations de
+`database/remote/migrations` são aplicadas na partida, em uma transação. Para recomeçar do zero, pare a API e apague
+`apps/api/.pglite`.
+
+**Usuário de demonstração** (dados fictícios): `demo@meuponto.test`, senha `demo-ponto-2026`. O `seed:demo` pode ser
+repetido: completa os dias úteis sem marcação até ontem e não altera o que já existe. Como a senha é pública, só roda no
+banco embutido: com `DATABASE_URL` definido ou `NODE_ENV=production`, é recusado.
+
+## Variáveis de ambiente
+
+Lidas do ambiente ou do `.env` da raiz (o ambiente tem prioridade).
+
+| Variável            | Padrão             | Uso                                                                                                            |
+| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`          |                    | `production` exige `DATABASE_URL`                                                                              |
+| `PORT`              | `3333`             | Porta HTTP                                                                                                     |
+| `HOST`              | `127.0.0.1`        | Endereço em que a API escuta, também em produção. Ver [Rede](#rede)                                            |
+| `DATABASE_URL`      | PGlite             | PostgreSQL 14 ou mais novo                                                                                     |
+| `JWT_SECRET`        | gerado             | Obrigatório, com 32+ caracteres, sempre que houver `DATABASE_URL`. Com PGlite é gerado e guardado em `.pglite` |
+| `DEVICE_POLICY`     | `warn`             | `block` recusa o login em um segundo computador                                                                |
+| `TRUST_PROXY`       | `0`                | Quantos proxies há na frente da API. Ver [Rede](#rede)                                                         |
+| `MEUPONTO_DATA_DIR` | `apps/api/.pglite` | Outra pasta para o PGlite                                                                                      |
+| `MEUPONTO_PASSWORD` |                    | Senha para `user:create` e `user:set-password` sem terminal interativo                                         |
+
+A pasta `database/remote/migrations` precisa ir
+junto com `apps/api/dist`, na mesma estrutura do repositório.
+
+### Rede
+
+A API fala só HTTP e, por padrão, escuta só em `127.0.0.1`, inclusive em produção. Senhas e tokens passam por ela, então o
+caminho até o cliente precisa de HTTPS:
+
+- **Proxy na mesma máquina** (Nginx, Caddy, IIS): mantenha `HOST=127.0.0.1`, encaminhe para a porta da API e use
+  `TRUST_PROXY=1`.
+- **Proxy em outra máquina ou contêiner:** use `HOST=0.0.0.0` (ou o IP da rede interna) e feche a porta da API no
+  firewall para todos, menos o proxy.
+- `TRUST_PROXY` é o número exato de proxies. Com `0` atrás de um proxy, o limite de login vê todos com o mesmo IP. Com um
+  número maior que o real, ou com a porta aberta para a internet, o cliente forja o próprio IP e escapa do limite.
+
+## Rotas
+
+Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os formatos estão em
+`packages/shared/src/schemas`.
+
+| Rota                     | Corpo / resposta                                                              |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `GET /health`            | `{ "status": "ok" }`; 503 se o banco não responder                            |
+| `POST /auth/login`       | `loginRequestSchema` → `loginResponseSchema`                                  |
+| `POST /auth/refresh`     | `refreshRequestSchema` → `tokensSchema`                                       |
+| `POST /auth/logout`      | `{ refreshToken }` → 204, mesmo com token desconhecido                        |
+| `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                          |
+| `GET /sync/pull?cursor=` | `Bearer`; → `pullResponseSchema`. Repita com o novo cursor enquanto `hasMore` |
+
+| Status | Códigos                                                   | O que fazer                       |
+| ------ | --------------------------------------------------------- | --------------------------------- |
+| 400    | `VALIDATION`, `BAD_REQUEST`, `INVALID_CURSOR`             | Corrigir a requisição             |
+| 401    | `INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `INVALID_TOKEN` | Renovar o token ou entrar de novo |
+| 403    | `USER_INACTIVE`, `DEVICE_BLOCKED`, `DEVICE_NOT_ALLOWED`   | Procurar o administrador          |
+| 413    | `PAYLOAD_TOO_LARGE`                                       | Enviar um lote menor              |
+| 429    | `TOO_MANY_ATTEMPTS`                                       | Esperar um minuto                 |
+| 5xx    | `INTERNAL`, `UNAVAILABLE`                                 | Tentar de novo mais tarde         |
+
+O corpo tem limite de **5 MB**. Um cartão assinado costuma ter de 10 a 30 KB, então um lote de 50 cabe com folga. Só um
+lote com vários textos perto do máximo de 500 KB passaria do limite; nesse caso, envie menos itens.
+
+## Sessão e dispositivos
+
+- Senhas com scrypt. O login leva o mesmo tempo quando o e-mail não existe. Limite por minuto: 5 tentativas por
+  conta e IP, 30 por IP. O contador fica na memória do processo.
+- Token de acesso de 15 minutos, ligado à sessão (a família do token de renovação). Sessão, usuário e dispositivo são
+  conferidos no banco a cada chamada: sair, trocar a senha, desativar ou bloquear vale na hora. Entrar de novo no mesmo
+  computador encerra a sessão anterior dele.
+- Token de renovação de 60 dias, trocado a cada uso; no banco fica só o hash. Quem perdeu a resposta na rede pode repetir
+  o token anterior por até 24 horas, desde que o novo ainda não tenha sido usado, nem para renovar nem para chamar a API.
+  O token da resposta perdida é revogado, então só existe um válido por vez. Qualquer outro uso de um token antigo ou
+  revogado é tratado como cópia, e a sessão inteira cai. O cliente deve fazer uma renovação por vez.
+- O id do dispositivo identifica a instalação, e o registro é por **usuário + dispositivo**. Dois colaboradores podem usar
+  o mesmo computador: a situação (principal, secundário, bloqueado) de um não afeta o outro.
+- O primeiro computador de cada usuário é o principal. Para trocar de computador com `DEVICE_POLICY=block`, bloqueie o
+  antigo (`device:block`); o próximo a entrar passa a ser o principal. `device:set-primary` desfaz o bloqueio.
+
+## Detalhes da sincronização
+
+- Cada operação tem a própria transação. Se o banco cair no meio, a resposta é 5xx e o lote pode ser reenviado inteiro.
+- Reenviar algo gravado como conflito devolve o mesmo conflito, e não `synced`: o cliente que perdeu a primeira resposta
+  recebe a mesma informação.
+- Mesmo UUID com outro conteúdo devolve `recordedAtServer` nulo, porque o conteúdo enviado não foi gravado.
+- Marcação `manual` com `adjustsEntryId` ou `isVoid` é rejeitada: ela substituiria ou anularia outra sem aprovação.
+- O conflito por tipo repetido no dia só considera marcações que ainda valem; uma anulada não conta.
+- Marcação suspeita é aceita sem mudar horário nem resposta, e o motivo vai para `audit_logs`
+  (`time_entry.clock_warning`): recebida 24 h ou mais depois do horário marcado, mais de 5 minutos no futuro, horário
+  local, UTC e offset que não conferem, fuso desconhecido ou diferente do da jornada, dia da jornada incompatível.
+- Assinatura: `rejected` se o período não encerrou, se o hash não é do texto enviado ou se a declaração não é
+  exatamente `SIGNATURE_STATEMENT`; `conflict` (gravada) se o período não bate com o fechamento atual ou se o cartão
+  recalculado é diferente. Mudar `SIGNATURE_STATEMENT` exige atualizar API e aplicativos juntos.
+- O cursor é o último `change_seq` recebido. As gravações de um mesmo usuário são serializadas para que nenhuma linha
+  apareça atrás do cursor. Se o cursor estiver à frente do banco (banco recriado), o envio recomeça do início.
+- `time_entries`, `report_signatures` e `audit_logs` são imutáveis por trigger, inclusive contra `DELETE` e `TRUNCATE`.
+
+## CLI administrativa
+
+```bash
+pnpm --filter @meuponto/api admin help
+```
+
+Usa o `dist` (rode o build antes) e o mesmo `.env` da API. Com PGlite, a API precisa estar parada; com PostgreSQL, as duas
+podem rodar juntas. Senhas são pedidas no terminal, nunca por argumento.
+
+Implantação típica:
+
+```bash
+admin company:set --name "Empresa" --document "CNPJ" --address "Endereço" --closing-day 15
+admin user:create --name "Nome" --email nome@empresa.com --registration 001 --admission 2024-02-01 \
+  --tracking-start 2027-01-16 --opening-bank=07:34
+admin schedule:set --email nome@empresa.com --from 2024-02-01 --start 08:00 --end 17:00
+admin holiday:add 2027-01-01 "Confraternização Universal"
+admin leave:add --email nome@empresa.com --from 2027-02-01 --to 2027-02-15 --label "Férias"
+```
+
+No fechamento:
+
+1. `adjustments:list` e `adjustments:approve <id> --by "Nome"`. A aprovação mostra o que está gravado (a marcação
+   original, o novo horário e as outras marcações do dia) e pede confirmação. Compare com o motivo, que é texto livre do
+   colaborador. `--yes` pula a pergunta e é obrigatório sem terminal interativo.
+   Pedidos de anulação aprovados criam um ajuste que tira a marcação do cálculo; ela continua guardada.
+2. `entries:suspicious 2027-01` lista as marcações com aviso de relógio, envio atrasado ou conflito. Sem o mês, lista
+   todas. Envio atrasado é normal para quem ficou sem internet; o aviso serve para conferir com a pessoa.
+3. `entries:void <id> --by "Nome" --reason "..."` anula uma marcação indevida sem precisar de pedido (os ids aparecem em
+   `entries:suspicious`). Pede confirmação e fica na auditoria. O motivo chega ao aplicativo como
+   uma solicitação de anulação já aprovada; se o colaborador já tinha pedido, é o pedido dele que fica aprovado.
+4. `report:status 2027-01` mostra quem assinou, quem falta, quais dias mudaram depois da assinatura e quantas marcações
+   suspeitas cada um tem.
+
+Mudar empresa, fechamento, jornada ou feriado de um período já assinado também altera o cartão e pede nova assinatura.
+O `company:set` altera só as opções informadas e, se nome, CNPJ ou fechamento mudarem, avisa quantos cartões assinados
+serão afetados e pede confirmação.
+
+A CLI troca por espaço quebras de linha, escapes de terminal e caracteres invisíveis de tudo que imprime.
+
+## Backup e restauração
+
+Restaurar um backup do PostgreSQL faz o banco voltar no tempo, mas os aplicativos não voltam. É uma limitação conhecida:
+
+- **Itens confirmados depois do backup se perdem no servidor.** Para o aplicativo eles já estão `synced`, então não são
+  reenviados. Continuam no SQLite de cada computador (ver [database.md](database.md)), de onde só saem manualmente.
+- **Cursores ficam adiantados.** A API recomeça o pull quando o cursor é maior que a sequência, mas, assim que a sequência
+  restaurada passa do cursor de um computador, as linhas gravadas nesse intervalo são puladas por ele.
+- **Sessões voltam ao estado antigo.** Parte dos colaboradores terá de entrar de novo, e sessões encerradas depois do
+  backup voltam a valer.
+
+Por isso, prefira recuperação até o instante da falha (arquivamento de WAL) a uma cópia diária. Se precisar restaurar uma
+cópia antiga, antes de religar a API:
+
+```sql
+-- Põe as próximas gravações à frente de qualquer cursor já entregue.
+select setval('sync_change_seq', (select last_value from sync_change_seq) + 1000000);
+-- Obriga todos a entrar de novo.
+update refresh_tokens set revoked_at = now() where revoked_at is null;
+```
+
+Depois, compare com cada colaborador as marcações entre a data do backup e a da falha.
+
+## Testes
+
+```bash
+pnpm --filter @meuponto/api test
+```
+
+Rodam em PGlite na memória. Para usar um PostgreSQL de verdade, aponte `TEST_DATABASE_URL` para um banco **vazio** e
+acrescente `--no-file-parallelism`.

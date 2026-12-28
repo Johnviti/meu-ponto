@@ -1,0 +1,65 @@
+# Meu Ponto
+
+Aplicativo Windows de controle de ponto para home office. Funciona sem internet, sincroniza com o servidor quando a
+conexão volta e, a cada mês, o colaborador confere e assina o próprio cartão de ponto.
+
+## Rodar em desenvolvimento
+
+Precisa de Node 22.13 ou mais novo. Não precisa instalar o PostgreSQL: sem `DATABASE_URL`, a API usa um banco embutido.
+Se não tiver o pnpm, troque `pnpm` por `npx pnpm@12.31.0`.
+
+```powershell
+pnpm install
+pnpm build
+pnpm --filter @meuponto/api admin seed:demo
+pnpm dev:api
+```
+
+Em outro terminal:
+
+```powershell
+pnpm dev:desktop
+```
+
+Entre com o colaborador de demonstração, descrito em [docs/api.md](docs/api.md).
+
+## Verificar
+
+```powershell
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+node scripts/e2e.mjs
+```
+
+O último abre o aplicativo de verdade contra a API e percorre o fluxo da seção 12 da especificação: marcar com e sem
+internet, fechar e reabrir, assinar o cartão, reconectar e conferir o banco central.
+
+## Gerar o instalador
+
+O endereço do servidor é gravado no pacote:
+
+```powershell
+$env:MEUPONTO_API_URL = 'https://ponto.suaempresa.com.br'
+pnpm run dist
+```
+
+Sem esse endereço a geração é recusada. Para testar só nesta máquina, com a API em `localhost:3333`, use
+`pnpm dist:local`. O instalador sai em `apps/desktop/release`; distribua apenas o arquivo `Meu-Ponto-Setup-*.exe`.
+
+## Colocar em produção
+
+1. Suba um PostgreSQL e a API com `NODE_ENV=production`, `DATABASE_URL` e `JWT_SECRET` (veja `.env.example`), atrás de
+   um proxy HTTPS. As migrations rodam na partida.
+2. Cadastre empresa, colaboradores, jornadas e feriados pela CLI: `pnpm --filter @meuponto/api admin help`.
+3. Gere o instalador com o endereço do servidor e distribua.
+
+Antes do uso oficial: assinar o instalador com certificado de código, e validar com o jurídico o enquadramento na
+Portaria MTP 671/2021 e na LGPD. A assinatura do cartão é eletrônica simples (senha + hash), não ICP-Brasil.
+
+## Documentação
+
+- [Arquitetura, sincronização e assinatura](docs/architecture.md)
+- [API e comandos administrativos](docs/api.md)
+- [Banco local](docs/database.md)

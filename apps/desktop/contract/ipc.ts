@@ -1,0 +1,198 @@
+import type {
+  AdjustmentRequest,
+  DaySummary,
+  EventType,
+  JourneyState,
+  MonthlyReport,
+  Period,
+  ReportSignature,
+  SyncStatus,
+  UserProfile,
+} from '@meuponto/shared';
+
+/** Contrato entre renderer e processo principal, exposto em window.meuPonto pelo preload. */
+
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'INVALID_CREDENTIALS'
+  | 'OFFLINE'
+  | 'INVALID_ACTION'
+  | 'VALIDATION'
+  | 'REPORT_CHANGED'
+  | 'PERIOD_OPEN'
+  | 'ALREADY_SIGNED'
+  | 'CANCELLED'
+  | 'INTERNAL';
+
+export interface AppError {
+  code: ErrorCode;
+  message: string;
+}
+
+/** IPC nunca lança: erros esperados e inesperados voltam como valor, com mensagem em português. */
+export type Result<T> = { ok: true; data: T } | { ok: false; error: AppError };
+
+export interface Session {
+  user: UserProfile;
+  deviceStatus: 'primary' | 'secondary';
+  /** Servidor recusou o token: continua marcando ponto, mas precisa entrar de novo para sincronizar. */
+  needsReauth: boolean;
+}
+
+export interface SyncState {
+  online: boolean;
+  running: boolean;
+  /** pending + syncing + retry */
+  pendingCount: number;
+  /** conflict + rejected */
+  problemCount: number;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+export interface SyncItem {
+  id: string;
+  kind: 'time_entry' | 'adjustment_request' | 'report_signature';
+  /** Ex.: "Entrada — 28/12/2026 08:01" */
+  description: string;
+  status: SyncStatus;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface PeriodView {
+  report: MonthlyReport;
+  /** id da marcação/solicitação => estado de sincronização */
+  syncStatus: Record<string, SyncStatus>;
+}
+
+export interface Dashboard {
+  /** Instante UTC de quando foi calculado. */
+  now: string;
+  timezone: string;
+  workDate: string;
+  journeyState: JourneyState;
+  /** A primeira é a principal; vazio quando encerrada. */
+  actions: EventType[];
+  today: DaySummary;
+  /** Horários previstos (HH:mm); null em dia sem jornada. A saída considera a entrada e o almoço reais. */
+  expected: {
+    start: string | null;
+    breakStart: string | null;
+    breakEnd: string | null;
+    end: string | null;
+  };
+  /** Período corrente. */
+  period: PeriodView;
+  /** Cartões de períodos encerrados que precisam de assinatura, do mais antigo ao mais novo. */
+  reportsToSign: ReportListItem[];
+  /** Dias anteriores com marcação esquecida, sem solicitação em aberto. */
+  daysToFix: string[];
+}
+
+/**
+ * open: período em curso. awaiting_signature: encerrado, sem assinatura.
+ * signed: assinado e o conteúdo continua igual.
+ * outdated: assinado, mas algo mudou depois (ajuste aprovado etc.); precisa assinar de novo.
+ */
+export type ReportStatus = 'open' | 'awaiting_signature' | 'signed' | 'outdated';
+
+export interface ReportListItem {
+  period: Period;
+  status: ReportStatus;
+  signedAt: string | null;
+  signatureSyncStatus: SyncStatus | null;
+  bankFinalMinutes: number;
+}
+
+export interface ReportDetail extends PeriodView {
+  status: ReportStatus;
+  /** Hash do conteúdo atual; enviar em sign() como prova do que foi visto. */
+  hash: string;
+  /** Assinatura mais recente (vigente quando status é 'signed'). */
+  signature: ReportSignature | null;
+  signatureSyncStatus: SyncStatus | null;
+  /** Avisos antes de assinar: marcações inconsistentes, ajustes pendentes, itens não sincronizados. */
+  warnings: string[];
+}
+
+export interface Settings {
+  apiUrl: string;
+  startWithWindows: boolean;
+  /** true: fechar a janela mantém o app na bandeja. */
+  closeToTray: boolean;
+  notificationsEnabled: boolean;
+  /** Minutos de antecedência dos lembretes. */
+  reminderMinutes: number;
+}
+
+/** requestedTime: HH:mm no dia da jornada. */
+export type NewAdjustment =
+  | { kind: 'correction'; timeEntryId: string; requestedTime: string; reason: string }
+  | {
+      kind: 'inclusion';
+      workDate: string;
+      eventType: EventType;
+      requestedTime: string;
+      reason: string;
+    }
+  | { kind: 'removal'; timeEntryId: string; reason: string }
+  | { kind: 'justification'; workDate: string; reason: string };
+
+export interface MeuPontoApi {
+  auth: {
+    getSession(): Promise<Result<Session | null>>;
+    login(input: { email: string; password: string }): Promise<Result<Session>>;
+    /** Não apaga marcações locais; pendências ficam na fila até o próximo login do mesmo usuário. */
+    logout(): Promise<Result<null>>;
+  };
+  clock: {
+    getDashboard(): Promise<Result<Dashboard>>;
+    /** Resolve só depois do COMMIT no SQLite; nunca espera a rede. */
+    punch(input: { eventType: EventType }): Promise<Result<Dashboard>>;
+  };
+  history: {
+    getPeriod(input: { reference: string }): Promise<Result<PeriodView>>;
+    /** Abre "Salvar como"; devolve o caminho. CANCELLED se o usuário desistir. */
+    exportCsv(input: { reference: string }): Promise<Result<{ path: string }>>;
+  };
+  adjustments: {
+    create(input: NewAdjustment): Promise<Result<AdjustmentRequest>>;
+  };
+  reports: {
+    /** Do mais recente ao mais antigo, incluindo o período em curso. */
+    list(): Promise<Result<ReportListItem[]>>;
+    get(input: { reference: string }): Promise<Result<ReportDetail>>;
+    /** Exige a senha (conferida localmente, funciona offline). REPORT_CHANGED se o hash não bater. */
+    sign(input: {
+      reference: string;
+      hash: string;
+      password: string;
+    }): Promise<Result<ReportDetail>>;
+    exportPdf(input: { reference: string }): Promise<Result<{ path: string }>>;
+  };
+  sync: {
+    getState(): Promise<Result<SyncState>>;
+    /** Itens não sincronizados. */
+    listItems(): Promise<Result<SyncItem[]>>;
+    syncNow(): Promise<Result<SyncState>>;
+  };
+  settings: {
+    get(): Promise<Result<Settings>>;
+    update(input: Partial<Settings>): Promise<Result<Settings>>;
+  };
+  app: {
+    getVersion(): Promise<Result<string>>;
+    quit(): Promise<Result<null>>;
+  };
+  /** Cada função devolve o cancelamento da inscrição. */
+  events: {
+    onSyncState(listener: (state: SyncState) => void): () => void;
+    /** Dados locais mudaram (marcação, pull, sessão): recarregar a tela atual. */
+    onDataChanged(listener: () => void): () => void;
+    /** Navegação pedida pela bandeja/notificação, ex.: "/cartoes/2026-12". */
+    onNavigate(listener: (path: string) => void): () => void;
+  };
+}

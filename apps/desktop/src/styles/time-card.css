@@ -1,0 +1,142 @@
+/* Documento A4, o mesmo na tela, na impressão e no PDF. */
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+.time-card {
+  width: 100%;
+  color: #000;
+  background: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 8pt;
+  line-height: 1.25;
+  print-color-adjust: exact;
+}
+.time-card h1 {
+  margin-bottom: 6pt;
+  font-size: 12pt;
+  font-weight: 700;
+  text-align: center;
+}
+.time-card .facts,
+.time-card .summary {
+  border: 0.5pt solid #999;
+}
+.time-card .facts {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 1.5pt 10pt;
+  margin-bottom: 4pt;
+  padding: 3pt 5pt;
+}
+.time-card .facts > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.time-card .facts dt,
+.time-card .facts dd {
+  display: inline;
+}
+.time-card .facts dt {
+  font-weight: 700;
+}
+.time-card table {
+  width: 100%;
+  border: 0.5pt solid #999;
+  border-collapse: collapse;
+}
+.time-card thead {
+  display: table-header-group;
+}
+.time-card tr {
+  break-inside: avoid;
+}
+.time-card th,
+.time-card td {
+  padding: 1.3pt 4pt;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.time-card th {
+  border-bottom: 0.5pt solid #999;
+}
+.time-card tr.alt {
+  background: #efefef;
+}
+.time-card .amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.time-card .reason {
+  width: 26%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.time-card .notes {
+  margin-top: 3pt;
+  font-size: 7pt;
+}
+.time-card .closing {
+  break-inside: avoid;
+}
+.time-card .summaries {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: 6pt;
+  margin-top: 5pt;
+}
+.time-card .summary h2 {
+  padding: 1.5pt 5pt;
+  border-bottom: 0.5pt solid #999;
+  font-size: 8pt;
+  font-weight: 700;
+}
+.time-card .summary dl {
+  padding: 2pt 5pt;
+}
+.time-card .summary dl > div {
+  display: flex;
+  justify-content: space-between;
+}
+.time-card .signature {
+  margin-top: 8pt;
+  text-align: center;
+}
+.time-card .stamp {
+  margin-top: 6pt;
+}
+.time-card .line {
+  width: 220pt;
+  margin: 10pt auto 0;
+  padding-top: 2pt;
+  border-top: 0.5pt solid #000;
+}
+
+/* Mais compacto no papel: um mês com muitas ocorrências ainda cabe em uma página. */
+@media print {
+  .time-card {
+    padding: 0.5pt;
+    font-size: 7.6pt;
+    line-height: 1.2;
+  }
+  .time-card th,
+  .time-card td {
+    padding-block: 1pt;
+  }
+}
+
+/* Na tela o papel tem margem própria e letra um pouco maior. */
+@media screen {
+  .paper {
+    max-width: 900px;
+    margin-inline: auto;
+    padding: 28px;
+    background: #fff;
+    border: 1px solid #dde3ec;
+  }
+  .paper .time-card {
+    font-size: 8.6pt;
+  }
+}

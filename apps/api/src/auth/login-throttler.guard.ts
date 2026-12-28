@@ -1,0 +1,34 @@
+import { Injectable, type ExecutionContext } from '@nestjs/common';
+import { ThrottlerGuard, type ThrottlerModuleOptions } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { ApiException } from '../common/errors.js';
+import type { AppConfig } from '../config.js';
+
+const ip = (req: Record<string, unknown>) => String((req as unknown as Request).ip);
+
+/**
+ * Por conta+IP e por IP. Só por conta permitiria a qualquer um travar o login de um colega.
+ */
+export const loginThrottlers = ({ loginLimit }: AppConfig): ThrottlerModuleOptions => [
+  {
+    name: 'account',
+    ttl: 60_000,
+    limit: loginLimit.perAccount,
+    getTracker: (req) => {
+      const email: unknown = (req.body as { email?: unknown } | undefined)?.email;
+      return `${ip(req)}|${typeof email === 'string' ? email.trim().toLowerCase().slice(0, 320) : ''}`;
+    },
+  },
+  { name: 'ip', ttl: 60_000, limit: loginLimit.perIp, getTracker: ip },
+];
+
+@Injectable()
+export class LoginThrottlerGuard extends ThrottlerGuard {
+  protected override async throwThrottlingException(_context: ExecutionContext): Promise<void> {
+    throw new ApiException(
+      429,
+      'TOO_MANY_ATTEMPTS',
+      'Muitas tentativas. Aguarde um minuto e tente de novo.',
+    );
+  }
+}

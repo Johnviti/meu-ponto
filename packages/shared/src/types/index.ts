@@ -1,0 +1,25 @@
+import type { z } from 'zod';
+import type { SYNC_STATUSES } from '../constants/index.js';
+import type * as s from '../schemas/index.js';
+
+export type EventType = z.infer<typeof s.eventTypeSchema>;
+export type SyncStatus = (typeof SYNC_STATUSES)[number];
+export type TimeEntry = z.infer<typeof s.timeEntrySchema>;
+export type AdjustmentRequest = z.infer<typeof s.adjustmentRequestSchema>;
+export type ReportSignature = z.infer<typeof s.reportSignatureSchema>;
+export type WorkSchedule = z.infer<typeof s.workScheduleSchema>;
+export type DayException = z.infer<typeof s.dayExceptionSchema>;
+export type Company = z.infer<typeof s.companySchema>;
+export type UserProfile = z.infer<typeof s.userProfileSchema>;
+export type RemoteConfig = z.infer<typeof s.remoteConfigSchema>;
+export type DeviceInfo = z.infer<typeof s.deviceInfoSchema>;
+export type LoginRequest = z.infer<typeof s.loginRequestSchema>;
+export type LoginResponse = z.infer<typeof s.loginResponseSchema>;
+export type RefreshRequest = z.infer<typeof s.refreshRequestSchema>;
+export type Tokens = z.infer<typeof s.tokensSchema>;
+export type SyncOperation = z.infer<typeof s.syncOperationSchema>;
+export type PushRequest = z.infer<typeof s.pushRequestSchema>;
+export type PushResult = z.infer<typeof s.pushResultSchema>;
+export type PushResponse = z.infer<typeof s.pushResponseSchema>;
+export type PullResponse = z.infer<typeof s.pullResponseSchema>;
+export type ApiErrorBody = z.infer<typeof s.apiErrorSchema>;

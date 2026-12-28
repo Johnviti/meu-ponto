@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
+import { toLocal } from '@meuponto/shared';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { ReauthDialog } from '@/features/auth/reauth-dialog';
+import { useTimezone } from '@/hooks/use-dashboard';
+import { useNow } from '@/hooks/use-now';
+import { useSession } from '@/hooks/use-session';
+import { useSyncState } from '@/hooks/use-sync-state';
+import { formatLongDate, greeting } from '@/lib/dates';
+import { ErrorBoundary } from './error-boundary';
+import { Sidebar } from './sidebar';
+import { Heading, Topbar } from './topbar';
+
+const TITLES: Record<string, [title: string, subtitle: string]> = {
+  historico: ['Histórico', 'Confira cada dia e peça correções'],
+  cartoes: ['Cartões de ponto', 'Um por mês, para conferir e assinar'],
+  sincronizacao: ['Sincronização', 'O que já está no servidor e o que falta enviar'],
+  preferencias: ['Preferências', 'Aplicativo, servidor e conta'],
+};
+
+/** Separado para que o relógio não redesenhe a página inteira a cada segundo. */
+function Greeting() {
+  const { user } = useSession().session;
+  const { localDatetime } = toLocal(useNow(), useTimezone());
+  return (
+    <Heading
+      title={`${greeting(localDatetime)}, ${user.name.split(' ')[0]}`}
+      subtitle={formatLongDate(localDatetime.slice(0, 10))}
+    />
+  );
+}
+
+export function Layout() {
+  const { session } = useSession();
+  const sync = useSyncState();
+  const [reauth, setReauth] = useState(false);
+  const { pathname } = useLocation();
+  const scroller = useRef<HTMLElement>(null);
+  const heading = TITLES[pathname.split('/')[1] ?? ''];
+  const title = heading?.[0] ?? 'Início';
+
+  useEffect(() => {
+    document.title = `${title} - Meu Ponto`;
+    scroller.current?.scrollTo(0, 0);
+  }, [title, pathname]);
+
+  return (
+    <div className="flex h-full print:block">
+      <Sidebar user={session.user} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar sync={sync}>
+          {heading ? <Heading title={heading[0]} subtitle={heading[1]} /> : <Greeting />}
+        </Topbar>
+        <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-[1480px] space-y-4 px-6 pt-2 pb-6">
+            {session.needsReauth && (
+              <Alert
+                tone="warning"
+                live
+                action={
+                  <Button size="sm" onClick={() => setReauth(true)}>
+                    Entrar novamente
+                  </Button>
+                }
+              >
+                <strong>Entre novamente para sincronizar.</strong> Você pode continuar marcando o
+                ponto: tudo fica salvo neste computador.
+              </Alert>
+            )}
+            {session.deviceStatus === 'secondary' && (
+              <Alert tone="primary">
+                Este não é o seu computador principal. As marcações feitas aqui valem normalmente,
+                mas evite marcar o mesmo horário nos dois.
+              </Alert>
+            )}
+            <ErrorBoundary key={pathname}>
+              <Outlet />
+            </ErrorBoundary>
+          </div>
+        </main>
+      </div>
+      {reauth && <ReauthDialog onClose={() => setReauth(false)} />}
+    </div>
+  );
+}

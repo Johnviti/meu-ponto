@@ -1,0 +1,158 @@
+import { eventTypeSchema, referenceSchema } from '@meuponto/shared';
+import { app, dialog, ipcMain, type IpcMainInvokeEvent, type SaveDialogOptions } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { MeuPontoApi, Result } from '../../contract/ipc';
+import { newAdjustmentSchema } from '../core/adjustments';
+import type { Core } from '../core/core';
+import { AppFailure, toResult } from '../core/errors';
+import { credentialsSchema } from '../core/session';
+import { settingsUpdateSchema } from '../core/settings';
+import { reportPdf } from './pdf';
+import { isAppUrl } from './renderer';
+import { isTrusted, type MainWindow } from './window';
+
+type Invocable = Omit<MeuPontoApi, 'events'>;
+type DataOf<F> = F extends (...args: never[]) => Promise<Result<infer T>> ? T : never;
+type Handlers = {
+  [G in keyof Invocable]: {
+    [M in keyof Invocable[G]]: {
+      schema: z.ZodType;
+      run: (input: never) => DataOf<Invocable[G][M]> | Promise<DataOf<Invocable[G][M]>>;
+    };
+  };
+};
+
+const on = <S extends z.ZodType, T>(schema: S, run: (input: z.infer<S>) => T) => ({ schema, run });
+const nothing = z.undefined();
+const byReference = z.strictObject({ reference: referenceSchema });
+
+export function registerIpc(
+  core: Core,
+  window: MainWindow,
+  hooks: { settingsChanged: () => void },
+): void {
+  const handlers: Handlers = {
+    auth: {
+      getSession: on(nothing, () => core.session.view()),
+      login: on(credentialsSchema, (input) => core.session.login(input)),
+      logout: on(nothing, () => {
+        core.session.logout();
+        return null;
+      }),
+    },
+    clock: {
+      getDashboard: on(nothing, () => core.journey.dashboard()),
+      punch: on(z.strictObject({ eventType: eventTypeSchema }), ({ eventType }) =>
+        core.journey.punch(eventType),
+      ),
+    },
+    history: {
+      getPeriod: on(byReference, ({ reference }) => core.history.period(reference)),
+      exportCsv: on(byReference, async ({ reference }) => {
+        const csv = core.history.csv(reference);
+        return save(
+          window,
+          `ponto-${reference}.csv`,
+          { name: 'Planilha CSV', extensions: ['csv'] },
+          () => csv,
+        );
+      }),
+    },
+    adjustments: {
+      create: on(newAdjustmentSchema, (input) => core.adjustments.create(input)),
+    },
+    reports: {
+      list: on(nothing, () => core.reports.list()),
+      get: on(byReference, ({ reference }) => core.reports.get(reference)),
+      sign: on(
+        z.strictObject({
+          reference: referenceSchema,
+          hash: z.string().regex(/^[0-9a-f]{64}$/),
+          password: z.string().min(1).max(200),
+        }),
+        (input) => core.reports.sign(input),
+      ),
+      exportPdf: on(byReference, async ({ reference }) => {
+        core.reports.get(reference);
+        return save(
+          window,
+          `cartao-de-ponto-${reference}.pdf`,
+          { name: 'PDF', extensions: ['pdf'] },
+          () => reportPdf(reference),
+        );
+      }),
+    },
+    sync: {
+      getState: on(nothing, () => core.sync.state()),
+      listItems: on(nothing, () => core.sync.items()),
+      syncNow: on(nothing, () => core.sync.syncNow()),
+    },
+    settings: {
+      get: on(nothing, () => core.settings.get()),
+      update: on(settingsUpdateSchema, (input) => {
+        const settings = core.settings.update(input as Parameters<Core['settings']['update']>[0]);
+        hooks.settingsChanged();
+        return settings;
+      }),
+    },
+    app: {
+      getVersion: on(nothing, () => app.getVersion()),
+      quit: on(nothing, () => {
+        // Depois de responder, para o renderer não ver o canal cair.
+        setImmediate(() => app.quit());
+        return null;
+      }),
+    },
+  };
+
+  for (const [group, methods] of Object.entries(handlers))
+    for (const [method, { schema, run }] of Object.entries(methods))
+      ipcMain.handle(`${group}:${method}`, (event, input: unknown) =>
+        toResult(() => {
+          assertSender(event);
+          return run(schema.parse(input) as never) as unknown;
+        }),
+      );
+}
+
+function assertSender(event: IpcMainInvokeEvent): void {
+  const frame = event.senderFrame;
+  if (
+    !isTrusted(event.sender) ||
+    !frame ||
+    frame !== event.sender.mainFrame ||
+    !isAppUrl(frame.url)
+  )
+    throw new Error('Chamada IPC de origem desconhecida.');
+}
+
+async function save(
+  window: MainWindow,
+  fileName: string,
+  filter: { name: string; extensions: string[] },
+  content: () => string | Uint8Array | Promise<string | Uint8Array>,
+): Promise<{ path: string }> {
+  const options: SaveDialogOptions = {
+    title: 'Salvar como',
+    defaultPath: join(app.getPath('documents'), fileName),
+    filters: [filter],
+  };
+  const parent = window.current;
+  const { canceled, filePath } = await (parent
+    ? dialog.showSaveDialog(parent, options)
+    : dialog.showSaveDialog(options));
+  if (canceled || !filePath) throw new AppFailure('CANCELLED', 'Exportação cancelada.');
+  const data = await content();
+  try {
+    await writeFile(filePath, data);
+  } catch (error) {
+    console.error(error);
+    throw new AppFailure(
+      'INTERNAL',
+      'Não foi possível salvar o arquivo. Ele está aberto em outro programa?',
+    );
+  }
+  return { path: filePath };
+}
