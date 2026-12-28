@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import {
   setDeviceStatus,
   voidEntry,
 } from '../src/admin/operations.js';
-import { DEMO_EMAIL, DEMO_PASSWORD, seedDemo } from '../src/admin/seed.js';
+import { DEMO_USERNAME, DEMO_PASSWORD, seedDemo } from '../src/admin/seed.js';
 import { commands } from '../src/admin/commands.js';
 import { clean, createOutput } from '../src/admin/output.js';
 import { openPglite } from '../src/database/pglite.js';
@@ -191,14 +192,14 @@ describe('report:status', () => {
     await s.push(s.entry('clock_in', '2026-11-10T08:00'), await s.signature('2026-11'));
     await s.push(await s.signature('2026-11'));
     const status = await reportStatus(api.db, '2026-11', new Date('2026-12-28T12:00:00Z'));
-    expect(status.find((r) => r.user.email === s.email)!.status).toBe('signed');
+    expect(status.find((r) => r.user.username === s.username)!.status).toBe('signed');
   });
 
   it('mostra quem falta, quem assinou e o que divergiu depois', async () => {
     const s = await api.session();
     const statusOf = async (reference = '2026-11') =>
       (await reportStatus(api.db, reference, new Date('2026-12-28T12:00:00Z'))).find(
-        (r) => r.user.email === s.email,
+        (r) => r.user.username === s.username,
       )!;
     expect([
       (await statusOf()).status,
@@ -361,15 +362,16 @@ describe('CLI', () => {
     );
     api.config.now = real;
     const { text } = await cli('entries:suspicious', ['2026-11']);
-    const mine = text.slice(text.indexOf(s.email));
+    const mine = text.slice(text.indexOf(s.username));
     expect(mine).toContain('Relógio suspeito no computador: recuou 1 h');
     expect(mine).toContain('Reenvio do mesmo registro com outro conteúdo');
     expect(mine).toContain('Conflito: Já existe "Entrada"');
     expect(mine).toContain('Marcação no futuro');
     const count = async (reference: string) =>
-      (await cli('report:status', [reference])).rows.find((r) => r.email === s.email)!.suspeitas;
+      (await cli('report:status', [reference])).rows.find((r) => r['usuário'] === s.username)!
+        .suspeitas;
     expect([await count('2026-11'), await count('2026-12')]).toEqual([3, 0]);
-    expect((await cli('entries:suspicious', ['2026-12'])).text).not.toContain(s.email);
+    expect((await cli('entries:suspicious', ['2026-12'])).text).not.toContain(s.username);
   });
 });
 
@@ -389,6 +391,65 @@ describe('dispositivos', () => {
   });
 });
 
+describe('contas', () => {
+  const create = (...extra: string[]) => {
+    const username = `gestao.${randomUUID().slice(0, 8)}`;
+    return cli('user:create', [
+      ...['--name', 'Pessoa Nova', '--username', username.toUpperCase()],
+      ...['--registration', '9', '--admission', '2026-01-05', ...extra],
+    ]).then((result) => ({
+      username,
+      ...result,
+      password: /^Senha inicial: (\S+)$/m.exec(result.text)![1]!,
+    }));
+  };
+
+  it('nascem com uma senha inicial própria, que pede troca no primeiro acesso', async () => {
+    const [a, b] = [await create(), await create()];
+    expect(a.text).toContain(`Usuário: ${a.username}`);
+    expect(a.password).toMatch(/^[a-z0-9]{5}-[a-z0-9]{5}$/);
+    expect(a.password).not.toBe(b.password);
+    const login = await api.login(a.username, randomUUID(), a.password).expect(403);
+    expect(login.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+
+    const reset = await cli('user:reset-password', ['--username', a.username]);
+    expect(reset.text).not.toContain(a.password);
+    await api.login(a.username, randomUUID(), a.password).expect(401);
+    const logs = await api.db.query<{ text: string }>(
+      "select coalesce(detail::text, '') as text from audit_logs",
+    );
+    expect(logs.some((l) => l.text.includes(a.password))).toBe(false);
+  });
+
+  it('usuário precisa ser simples: sem espaço, acento ou arroba', async () => {
+    for (const username of ['ana maria', 'érika', 'ana@empresa.com', '.ana', 'a'])
+      await expect(
+        cli('user:create', [
+          ...['--name', 'X', '--username', username, '--registration', '1'],
+          ...['--admission', '2026-01-05'],
+        ]),
+        username,
+      ).rejects.toThrow('--username');
+  });
+
+  it('quem não bate ponto pode passar a bater; quem já bateu não some', async () => {
+    const { username } = await create('--no-clock');
+    const row = async () =>
+      (await cli('user:list', [])).rows.find((r) => r['usuário'] === username)!;
+    expect(await row()).toMatchObject({ papéis: 'não bate ponto', jornada: '-', início: '-' });
+    await cli('user:set-clock', [
+      ...['--username', username, '--clock', 'yes', '--tracking-start', '2027-01-16'],
+    ]);
+    expect(await row()).toMatchObject({ papéis: 'colaborador', início: '16/01/2027' });
+
+    const s = await api.session();
+    await s.push(s.entry('clock_in', '2026-11-10T08:00'));
+    await expect(
+      cli('user:set-clock', ['--username', s.username, '--clock', 'no']),
+    ).rejects.toThrow('já tem registros');
+  });
+});
+
 describe('seed:demo', () => {
   it('é idempotente, permite entrar e recusa produção', async () => {
     const config = {
@@ -399,9 +460,11 @@ describe('seed:demo', () => {
     expect((await seedDemo(api.db, config)).created).toBeGreaterThan(100);
     expect((await seedDemo(api.db, config)).created).toBe(0);
     const { id } = (
-      await api.db.query<{ id: string }>('select id from users where email = $1', [DEMO_EMAIL])
+      await api.db.query<{ id: string }>('select id from users where username = $1', [
+        DEMO_USERNAME,
+      ])
     )[0]!;
-    const login = await api.login(DEMO_EMAIL, id, DEMO_PASSWORD).expect(200);
+    const login = await api.login(DEMO_USERNAME, id, DEMO_PASSWORD).expect(200);
     expect(login.body.deviceStatus).toBe('primary');
     const pulled = (
       await api.http().get('/sync/pull').set('Authorization', `Bearer ${login.body.accessToken}`)

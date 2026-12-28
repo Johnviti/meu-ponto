@@ -9,8 +9,13 @@ import {
   type Role,
 } from '@meuponto/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { setAccess, setUserStatus } from '../src/admin/operations.js';
-import { DEMO_EMAIL, DEMO_MANAGER_EMAIL, DEMO_PASSWORD, seedDemo } from '../src/admin/seed.js';
+import { setAccess, setTimeTracking, setUserStatus } from '../src/admin/operations.js';
+import {
+  DEMO_USERNAME,
+  DEMO_MANAGER_USERNAME,
+  DEMO_PASSWORD,
+  seedDemo,
+} from '../src/admin/seed.js';
 import { startApi, type TestApi } from './support.js';
 
 let api: TestApi;
@@ -127,7 +132,7 @@ describe('alcance do gestor', () => {
   it('quem sai da equipe ou é desativado some para o gestor', async () => {
     const { manager, member } = await company();
     const id = await correction(member);
-    await setUserStatus(api.db, member.email, 'inactive');
+    await setUserStatus(api.db, member.username, 'inactive');
     const { items } = (await get(manager, 'team/adjustments?list=pending')).body;
     expect(items).toEqual([]);
     expect((await get(manager, 'pending')).body).toEqual({ team: 0, hr: null });
@@ -303,9 +308,10 @@ it('a demonstração traz equipe, pedidos e cartões para as duas visões', asyn
   // 22h em Maceió: as marcações de hoje já aconteceram.
   const config = { ...api.config, now: () => new Date('2026-12-29T01:00:00Z') };
   await seedDemo(api.db, config);
-  const id = async (email: string) =>
-    (await api.db.query<{ id: string }>('select id from users where email = $1', [email]))[0]!.id;
-  const login = await api.login(DEMO_MANAGER_EMAIL, randomUUID(), DEMO_PASSWORD).expect(200);
+  const id = async (username: string) =>
+    (await api.db.query<{ id: string }>('select id from users where username = $1', [username]))[0]!
+      .id;
+  const login = await api.login(DEMO_MANAGER_USERNAME, randomUUID(), DEMO_PASSWORD).expect(200);
   const manager = { bearer: `Bearer ${login.body.accessToken}` } as Session;
   const { items } = managedAdjustmentsSchema.parse(
     (await get(manager, 'team/adjustments?list=pending')).body,
@@ -322,7 +328,30 @@ it('a demonstração traz equipe, pedidos e cartões para as duas visões', asyn
   const people = overviewSchema.parse((await get(manager, 'team/overview')).body).people;
   expect(people).toHaveLength(3);
   expect(people.find((p) => p.name.startsWith('Caio'))!.pendingAdjustments).toBe(1);
-  expect(people.map((p) => p.id)).toContain(await id(DEMO_EMAIL));
+  expect(people.map((p) => p.id)).toContain(await id(DEMO_USERNAME));
+});
+
+it('gestor que não bate ponto decide pela equipe, mas não aparece nas listas de ponto', async () => {
+  const { manager, member, hr } = await company();
+  await setTimeTracking(api.db, manager.username, null);
+  const pulled = await manager.pull();
+  expect(pulled.config).toMatchObject({ tracksTime: false, roles: ['manager'] });
+  expect((await member.pull()).config.tracksTime).toBe(true);
+
+  const request = await correction(member);
+  await post(manager, `team/adjustments/${request}/decision`, { decision: 'approved' }).expect(200);
+
+  const ids = (list: { id: string }[]) => list.map((p) => p.id);
+  const overview = overviewSchema.parse((await get(hr, 'hr/overview')).body);
+  expect(ids(overview.people)).not.toContain(manager.id);
+  const cards = cardsSchema.parse((await get(hr, 'hr/cards?reference=2026-11')).body);
+  expect(ids(cards.people)).not.toContain(manager.id);
+  expect((await get(hr, `hr/people/${manager.id}/card`)).status).toBe(404);
+  const staff = staffSchema.parse((await get(hr, 'hr/staff')).body);
+  expect(staff.people.find((p) => p.id === manager.id)).toMatchObject({ tracksTime: false });
+
+  const [result] = await manager.push(manager.entry('clock_in', '2026-11-10T08:00'));
+  expect(result).toMatchObject({ status: 'rejected', reason: 'Esta conta não bate ponto.' });
 });
 
 it('a visão geral mostra a situação de cada um agora', async () => {

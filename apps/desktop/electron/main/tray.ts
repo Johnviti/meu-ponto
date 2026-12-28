@@ -21,12 +21,12 @@ export class AppTray {
     // Remontar o menu a cada evento o fecharia na mão do usuário.
     if (this.shown === journey + sync) return;
     this.shown = journey + sync;
-    this.tray.setToolTip(`Meu Ponto\n${journey}\n${sync}`);
+    this.tray.setToolTip(['Meu Ponto', journey, sync].filter(Boolean).join('\n'));
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Abrir Meu Ponto', click: this.open },
         { type: 'separator' },
-        { label: journey, enabled: false },
+        ...(journey ? [{ label: journey, enabled: false }] : []),
         { label: sync, enabled: false },
         { label: 'Sincronizar agora', click: () => void this.core.sync.request() },
         { type: 'separator' },
@@ -35,8 +35,11 @@ export class AppTray {
     );
   }
 
+  /** Vazio para quem só gerencia: não há jornada a mostrar. */
   private journeyLabel(): string {
-    if (!this.core.session.view()) return 'Nenhum colaborador conectado';
+    const session = this.core.session.view();
+    if (!session) return 'Nenhum colaborador conectado';
+    if (!session.tracksTime) return '';
     return `Jornada: ${STATE_LABELS[this.core.journey.dashboard().journeyState].toLowerCase()}`;
   }
 

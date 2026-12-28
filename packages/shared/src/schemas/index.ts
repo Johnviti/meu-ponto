@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EVENT_TYPES, SYNC_BATCH_SIZE } from '../constants/index.js';
+import { EVENT_TYPES, MIN_PASSWORD_LENGTH, SYNC_BATCH_SIZE } from '../constants/index.js';
 
 export const uuidSchema = z.uuid();
 /** AAAA-MM-DD */
@@ -13,6 +13,8 @@ export const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const referenceSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 export const utcSchema = z.iso.datetime();
 export const eventTypeSchema = z.enum(EVENT_TYPES);
+/** nome.sobrenome */
+export const usernameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{0,58}[a-z0-9]$/);
 
 export const timeEntrySchema = z.object({
   id: uuidSchema,
@@ -120,7 +122,7 @@ export const companySchema = z.object({
 export const userProfileSchema = z.object({
   id: uuidSchema,
   name: z.string(),
-  email: z.string(),
+  username: z.string(),
   registration: z.string(),
   jobTitle: z.string(),
   department: z.string(),
@@ -141,6 +143,8 @@ export const remoteConfigSchema = z.object({
   exceptions: z.array(dayExceptionSchema),
   /** Ausente em configurações guardadas antes de os papéis existirem. */
   roles: z.array(roleSchema).default([]),
+  /** false: conta só de gestão, que não marca ponto nem assina cartão. */
+  tracksTime: z.boolean().default(true),
 });
 
 // ---------- HTTP ----------
@@ -153,9 +157,15 @@ export const deviceInfoSchema = z.object({
 });
 
 export const loginRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email()),
+  // Sem conferir o formato: um usuário impossível é só um usuário que não existe.
+  username: z.string().trim().toLowerCase().min(1).max(200),
   password: z.string().min(1).max(200),
   device: deviceInfoSchema,
+});
+
+/** Troca a senha e já entra. É o único uso que a senha inicial tem. */
+export const passwordChangeSchema = loginRequestSchema.extend({
+  newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(200),
 });
 
 export const refreshRequestSchema = z.object({ refreshToken: z.string().min(1), deviceId: uuidSchema });

@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
-import { loginRequestSchema, refreshRequestSchema } from '@meuponto/shared';
+import { loginRequestSchema, passwordChangeSchema, refreshRequestSchema } from '@meuponto/shared';
 import { parseBody } from '../common/errors.js';
 import { AuthService } from './auth.service.js';
 import { LoginThrottlerGuard } from './login-throttler.guard.js';
@@ -13,6 +13,14 @@ export class AuthController {
   @UseGuards(LoginThrottlerGuard)
   login(@Body() body: unknown) {
     return this.auth.login(parseBody(loginRequestSchema, body));
+  }
+
+  /** Pede a senha atual, não um token: serve a quem ainda só tem a senha inicial. */
+  @Post('password')
+  @HttpCode(200)
+  @UseGuards(LoginThrottlerGuard)
+  changePassword(@Body() body: unknown) {
+    return this.auth.changePassword(parseBody(passwordChangeSchema, body));
   }
 
   @Post('refresh')

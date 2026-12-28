@@ -15,6 +15,7 @@ export type UserProfile = z.infer<typeof s.userProfileSchema>;
 export type RemoteConfig = z.infer<typeof s.remoteConfigSchema>;
 export type DeviceInfo = z.infer<typeof s.deviceInfoSchema>;
 export type LoginRequest = z.infer<typeof s.loginRequestSchema>;
+export type PasswordChange = z.infer<typeof s.passwordChangeSchema>;
 export type LoginResponse = z.infer<typeof s.loginResponseSchema>;
 export type RefreshRequest = z.infer<typeof s.refreshRequestSchema>;
 export type Tokens = z.infer<typeof s.tokensSchema>;

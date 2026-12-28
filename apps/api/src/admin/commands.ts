@@ -9,11 +9,13 @@ import {
   roleSchema,
   timeSchema,
   toLocal,
+  usernameSchema,
   userProfileSchema,
   uuidSchema,
   type CardStatus,
 } from '@meuponto/shared';
 import { z } from 'zod';
+import { generatePassword } from '../auth/password.js';
 import { SetupError, type AppConfig } from '../config.js';
 import type { Database } from '../database/database.js';
 import type { UserRow } from '../sync/records.js';
@@ -27,16 +29,16 @@ import {
   leaveDays,
   loadCompany,
   reportStatus,
+  resetPassword,
   reviewAdjustment,
   setAccess,
   setCompany,
   setDeviceStatus,
-  setPassword,
+  setTimeTracking,
   setUserStatus,
   voidEntry,
 } from './operations.js';
 import type { Output } from './output.js';
-import { readNewPassword } from './password-prompt.js';
 import {
   adjustmentDay,
   describeAdjustment,
@@ -48,9 +50,9 @@ import {
 } from './queries.js';
 import {
   assertSeedAllowed,
-  DEMO_EMAIL,
-  DEMO_HR_EMAIL,
-  DEMO_MANAGER_EMAIL,
+  DEMO_USERNAME,
+  DEMO_HR_USERNAME,
+  DEMO_MANAGER_USERNAME,
   seedDemo,
 } from './seed.js';
 
@@ -59,21 +61,24 @@ export const HELP = `Uso: pnpm --filter @meuponto/api admin <comando> [opções]
 Empresa e colaboradores
   company:set          [--name] [--document] [--address] [--closing-day 15] [--yes]
                        (0 = último dia do mês; o que for omitido não muda)
-  user:create          --name --email --registration [--job-title] [--department]
+  user:create          --name --username --registration [--job-title] [--department]
                        --admission AAAA-MM-DD [--tracking-start AAAA-MM-DD] [--opening-bank=HH:MM]
+                       [--no-clock]   só gerencia: não bate ponto nem assina cartão
   user:list
-  user:set-password    --email
-  user:deactivate      --email
-  user:activate        --email
-  user:set-roles       --email --roles manager,hr|none   gestor e RH; colaborador todos já são
-  user:set-manager     --email --manager <e-mail>|none   quem decide os pedidos da pessoa
+  user:reset-password  --username   gera outra senha inicial
+  user:deactivate      --username
+  user:activate        --username
+  user:set-roles       --username --roles manager,hr|none   gestor e RH, além do próprio ponto
+  user:set-clock       --username --clock yes|no [--tracking-start AAAA-MM-DD]
+                       se a pessoa bate ponto; "no" só para quem ainda não registrou nada
+  user:set-manager     --username --manager <usuário>|none   quem decide os pedidos da pessoa
 
 Jornada, feriados e férias
-  schedule:set         --email --from AAAA-MM-DD [--code 01] [--days 1,2,3,4,5] (0 = domingo)
+  schedule:set         --username --from AAAA-MM-DD [--code 01] [--days 1,2,3,4,5] (0 = domingo)
                        [--start 08:00] [--break-start 12:00] [--break-end 13:00] [--end 17:00]
                        [--timezone America/Maceio] [--tolerance 5] [--daily-tolerance 10]
   holiday:add          <AAAA-MM-DD> <descrição>
-  leave:add            --email --from --to --label "Férias" [--kind leave|day_off]
+  leave:add            --username --from --to --label "Férias" [--kind leave|day_off]
 
 Ajustes e cartões
   adjustments:list     [--status pending|approved|rejected|all]
@@ -84,14 +89,15 @@ Ajustes e cartões
   entries:suspicious   [AAAA-MM]   relógio, atraso no envio e conflitos (sem mês: todas)
 
 Computadores
-  device:list          [--email]
-  device:block         <id> [--email]
-  device:set-primary   <id> [--email]   também desbloqueia
+  device:list          [--username]
+  device:block         <id> [--username]
+  device:set-primary   <id> [--username]   também desbloqueia
 
 Desenvolvimento
   seed:demo            dados fictícios, só no banco embutido (sem DATABASE_URL)
 
-Senhas são pedidas no terminal ou lidas de MEUPONTO_PASSWORD; nunca por argumento.
+O usuário é nome.sobrenome, sem acento. A senha inicial é gerada e mostrada uma vez só; no primeiro
+acesso o aplicativo pede que a pessoa crie a dela.
 Com PGlite (sem DATABASE_URL), encerre a API antes de usar a CLI.`;
 
 const text = z.string().trim().min(1);
@@ -103,7 +109,9 @@ const minutes = z
     return (v.startsWith('-') ? -1 : 1) * (h! * 60 + m!);
   });
 const integer = z.coerce.number().int().min(0);
-const email = z.string().trim().toLowerCase().pipe(z.email());
+const username = usernameSchema;
+const PASSWORD_HINT =
+  'Anote e entregue só a essa pessoa: não aparece de novo. No primeiro acesso ela cria a própria senha.';
 const timezone = text.refine((v) => {
   try {
     return !!toLocal(new Date(), v);
@@ -124,7 +132,7 @@ interface Command {
   run: (context: Context, args: string[]) => Promise<void>;
 }
 
-const BOOLEAN_OPTIONS = new Set(['yes']);
+const BOOLEAN_OPTIONS = new Set(['yes', 'noClock']);
 
 /** Opções validadas antes de abrir qualquer transação; chaves em camelCase viram --kebab-case. */
 function command<O extends z.ZodRawShape, P extends z.ZodRawShape>(
@@ -177,6 +185,8 @@ const CARD_STATUS: Record<CardStatus, string> = {
   outdated: 'divergente',
 };
 const ROLES = { manager: 'gestor', hr: 'RH' };
+const access = (tracksTime: boolean, roles: (keyof typeof ROLES)[]) =>
+  [tracksTime ? 'colaborador' : 'não bate ponto', ...roles.map((r) => ROLES[r])].join(', ');
 
 const review = (decision: 'approved' | 'rejected') =>
   command(
@@ -207,15 +217,15 @@ const review = (decision: 'approved' | 'rejected') =>
   );
 
 const userStatus = (status: 'active' | 'inactive', done: string) =>
-  command({}, { email }, async ({ db, out }, input) => {
-    await setUserStatus(db, input.email, status);
+  command({}, { username }, async ({ db, out }, input) => {
+    await setUserStatus(db, input.username, status);
     out.line(done);
   });
 
 const deviceStatus = (status: 'primary' | 'blocked', done: string) =>
-  command({ id: uuidSchema }, { email: email.optional() }, async ({ db, out }, input) => {
-    const device = await setDeviceStatus(db, input.id.toLowerCase(), status, input.email);
-    out.line(`${device.name} (${device.email}): ${done}.`);
+  command({ id: uuidSchema }, { username: username.optional() }, async ({ db, out }, input) => {
+    const device = await setDeviceStatus(db, input.id.toLowerCase(), status, input.username);
+    out.line(`${device.name} (${device.username}): ${done}.`);
   });
 
 export const commands: Record<string, Command> = {
@@ -260,15 +270,16 @@ export const commands: Record<string, Command> = {
     {},
     {
       name: text,
-      email,
+      username,
       registration: text,
       jobTitle: z.string().default(''),
       department: z.string().default(''),
       admission: dateSchema,
       trackingStart: dateSchema.optional(),
       openingBank: minutes.default(0),
+      noClock: z.boolean().default(false),
     },
-    async ({ db, config, out }, { admission, trackingStart, openingBank, ...profile }) => {
+    async ({ db, config, out }, { admission, trackingStart, openingBank, noClock, ...profile }) => {
       const user = userProfileSchema.parse({
         ...profile,
         id: randomUUID(),
@@ -277,11 +288,16 @@ export const commands: Record<string, Command> = {
         trackingStartDate: trackingStart ?? localToday(config.now(), []),
         openingBankMinutes: openingBank,
       });
-      await createUser(db, user, await readNewPassword());
+      const password = generatePassword();
+      await createUser(db, user, password, { tracksTime: !noClock });
       out.line(
-        `Colaborador criado: ${user.name}. Cálculo a partir de ${formatDate(user.trackingStartDate)}.`,
+        noClock
+          ? `Conta criada: ${user.name}, sem bater ponto. Falta definir o papel com user:set-roles.`
+          : `Conta criada: ${user.name}. Cálculo a partir de ${formatDate(user.trackingStartDate)}. Falta definir a jornada com schedule:set.`,
       );
-      out.line('Falta definir a jornada com schedule:set.');
+      out.line(`Usuário: ${user.username}`);
+      out.line(`Senha inicial: ${password}`);
+      out.line(PASSWORD_HINT);
     },
   ),
   'user:list': command({}, {}, async ({ db, out }) => {
@@ -296,46 +312,62 @@ export const commands: Record<string, Command> = {
     out.table(
       users.map((u) => ({
         nome: u.name,
-        email: u.email,
+        usuário: u.username,
         matrícula: u.registration,
         situação: u.status === 'active' ? 'ativo' : 'inativo',
-        papéis: ['colaborador', ...u.roles.map((r) => ROLES[r])].join(', '),
+        papéis: access(u.tracks_time, u.roles),
         gestor: u.manager ?? '-',
-        jornada: u.schedule ?? 'não definida',
-        início: formatDate(u.tracking_start_date),
-        'saldo inicial': formatMinutes(u.opening_bank_minutes),
+        jornada: u.schedule ?? (u.tracks_time ? 'não definida' : '-'),
+        início: u.tracks_time ? formatDate(u.tracking_start_date) : '-',
+        'saldo inicial': u.tracks_time ? formatMinutes(u.opening_bank_minutes) : '-',
       })),
     );
   }),
-  'user:set-password': command({}, { email }, async ({ db, out }, input) => {
-    await findUser(db, input.email);
-    await setPassword(db, input.email, await readNewPassword());
-    out.line('Senha alterada. O colaborador precisa entrar de novo em todos os computadores.');
+  'user:reset-password': command({}, { username }, async ({ db, out }, input) => {
+    const password = generatePassword();
+    await resetPassword(db, input.username, password);
+    out.line(`Senha inicial: ${password}`);
+    out.line(PASSWORD_HINT);
+    out.line('As sessões abertas dessa pessoa foram encerradas.');
   }),
   'user:deactivate': userStatus('inactive', 'Colaborador desativado e sessões encerradas.'),
   'user:activate': userStatus('active', 'Colaborador ativado.'),
   'user:set-roles': command(
     {},
     {
-      email,
+      username,
       roles: z
         .string()
         .transform((v) => (v === 'none' ? [] : v.split(',')))
         .pipe(z.array(roleSchema)),
     },
     async ({ db, out }, input) => {
-      const user = await findUser(db, input.email);
+      const user = await findUser(db, input.username);
       await setAccess(db, user.id, { roles: input.roles }, { by: 'cli' });
       out.line(
-        `${user.name}: ${['colaborador', ...input.roles.map((r) => ROLES[r])].join(', ')}. O aplicativo mostra a mudança na próxima sincronização.`,
+        `${user.name}: ${access(user.tracks_time, input.roles)}. O aplicativo mostra a mudança na próxima sincronização.`,
+      );
+    },
+  ),
+  'user:set-clock': command(
+    {},
+    { username, clock: z.enum(['yes', 'no']), trackingStart: dateSchema.optional() },
+    async ({ db, config, out }, input) => {
+      const start =
+        input.clock === 'yes' ? (input.trackingStart ?? localToday(config.now(), [])) : null;
+      const user = await setTimeTracking(db, input.username, start);
+      out.line(
+        start
+          ? `${user.name} bate ponto a partir de ${formatDate(start)}. Confira a jornada com schedule:set.`
+          : `${user.name} não bate mais ponto.`,
       );
     },
   ),
   'user:set-manager': command(
     {},
-    { email, manager: z.union([z.literal('none'), email]) },
+    { username, manager: z.union([z.literal('none'), username]) },
     async ({ db, out }, input) => {
-      const user = await findUser(db, input.email);
+      const user = await findUser(db, input.username);
       const manager = input.manager === 'none' ? null : await findUser(db, input.manager);
       await setAccess(db, user.id, { managerId: manager?.id ?? null }, { by: 'cli' });
       out.line(
@@ -348,7 +380,7 @@ export const commands: Record<string, Command> = {
   'schedule:set': command(
     {},
     {
-      email,
+      username,
       from: dateSchema,
       code: text.default('01'),
       days: z
@@ -365,7 +397,7 @@ export const commands: Record<string, Command> = {
       dailyTolerance: integer.default(10),
     },
     async ({ db, config, out }, input) => {
-      const user = await findUser(db, input.email);
+      const user = await findUser(db, input.username);
       const schedule = await addSchedule(db, user.id, {
         code: input.code,
         workDays: input.days,
@@ -398,14 +430,14 @@ export const commands: Record<string, Command> = {
   'leave:add': command(
     {},
     {
-      email,
+      username,
       from: dateSchema,
       to: dateSchema,
       label: text,
       kind: z.enum(['leave', 'day_off']).default('leave'),
     },
-    async ({ db, out }, { email, from, to, label, kind }) => {
-      const user = await findUser(db, email);
+    async ({ db, out }, { username, from, to, label, kind }) => {
+      const user = await findUser(db, username);
       const days = leaveDays(from, to, kind, label);
       await addExceptions(db, user.id, days);
       out.line(
@@ -431,7 +463,7 @@ export const commands: Record<string, Command> = {
       out.table(
         (await reportStatus(db, reference, config.now())).map((r) => ({
           nome: r.user.name,
-          email: r.user.email,
+          usuário: r.user.username,
           situação: CARD_STATUS[r.status],
           detalhe: r.signedAt && !r.detail ? `em ${r.signedAt}` : r.detail,
           suspeitas: r.suspicious,
@@ -474,24 +506,24 @@ export const commands: Record<string, Command> = {
       );
     },
   ),
-  'device:list': command({}, { email: email.optional() }, async ({ db, out }, input) => {
+  'device:list': command({}, { username: username.optional() }, async ({ db, out }, input) => {
     const labels = { primary: 'principal', secondary: 'secundário', blocked: 'bloqueado' };
     const devices = await db.query<{
       id: string;
       name: string;
-      email: string;
+      username: string;
       status: keyof typeof labels;
       last_sync_at: string | null;
     }>(
-      `select u.email, d.id, d.name, d.status, d.last_sync_at from devices d join users u on u.id = d.user_id
-       where $1::text is null or u.email = $1 order by u.email, d.created_at`,
-      [input.email ?? null],
+      `select u.username, d.id, d.name, d.status, d.last_sync_at from devices d join users u on u.id = d.user_id
+       where $1::text is null or u.username = $1 order by u.username, d.created_at`,
+      [input.username ?? null],
     );
     out.table(
       devices.map((d) => ({
         id: d.id,
         computador: d.name,
-        email: d.email,
+        usuário: d.username,
         situação: labels[d.status],
         'última sincronização': d.last_sync_at ?? 'nunca',
       })),
@@ -504,7 +536,7 @@ export const commands: Record<string, Command> = {
     ...command({}, {}, async ({ db, config, out }) => {
       const { created } = await seedDemo(db, config);
       out.line(
-        `Demonstração pronta: ${created} marcações novas. Entre com ${DEMO_EMAIL}, ${DEMO_MANAGER_EMAIL} ou ${DEMO_HR_EMAIL}; a senha está em docs/api.md.`,
+        `Demonstração pronta: ${created} marcações novas. Entre com ${DEMO_USERNAME}, ${DEMO_MANAGER_USERNAME} ou ${DEMO_HR_USERNAME}; a senha está em docs/api.md.`,
       );
     }),
   },

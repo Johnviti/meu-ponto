@@ -14,10 +14,10 @@ import type { MeuPontoApi, Result } from '../../contract/ipc';
 import { newAdjustmentSchema } from '../core/adjustments';
 import type { Core } from '../core/core';
 import { AppFailure, toResult } from '../core/errors';
-import { credentialsSchema } from '../core/session';
+import { credentialsSchema, newPasswordSchema } from '../core/session';
 import { managementInputs } from '../core/management';
 import { settingsUpdateSchema } from '../core/settings';
-import { reportPdf } from './pdf';
+import { reportPdf, TEAM_READY_TIMEOUT_MS } from './pdf';
 import { isAppUrl } from './renderer';
 import { isTrusted, type MainWindow } from './window';
 
@@ -45,6 +45,7 @@ export function registerIpc(
     auth: {
       getSession: on(nothing, () => core.session.view()),
       login: on(credentialsSchema, (input) => core.session.login(input)),
+      changePassword: on(newPasswordSchema, (input) => core.session.changePassword(input)),
       logout: on(nothing, () => {
         core.session.logout();
         return null;
@@ -107,6 +108,15 @@ export function registerIpc(
           `cartao-de-ponto-${registration}-${reference}.pdf`,
           { name: 'PDF', extensions: ['pdf'] },
           () => reportPdf(`/imprimir/${scope}/${userId}/${reference}`),
+        );
+      }),
+      exportTeamPdf: on(managementInputs.cards, async ({ scope, reference }) => {
+        await core.management.cards({ scope, reference });
+        return save(
+          window,
+          `cartoes-de-ponto-${scope === 'hr' ? 'rh' : 'equipe'}-${reference}.pdf`,
+          { name: 'PDF', extensions: ['pdf'] },
+          () => reportPdf(`/imprimir/${scope}/periodo/${reference}`, TEAM_READY_TIMEOUT_MS),
         );
       }),
       adjustments: on(managementInputs.adjustments, core.management.adjustments),

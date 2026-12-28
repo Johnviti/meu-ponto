@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '@/hooks/use-session';
-import { viewAt, VIEWS, type ViewKey } from '@/lib/views';
+import { viewAt, viewsFor, type ViewKey } from '@/lib/views';
+import { tourOf } from './steps';
 import { Tour } from './tour';
 
 const TourContext = createContext<((view: ViewKey) => void) | null>(null);
@@ -19,7 +20,8 @@ function readSeen(userId: string): string[] {
 
 /** Abre o tour de cada visão na primeira vez em que a pessoa entra nela. */
 export function TourProvider({ online, children }: { online: boolean; children: ReactNode }) {
-  const { user } = useSession().session;
+  const { session } = useSession();
+  const { user, tracksTime } = session;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [seen, setSeen] = useState(() => readSeen(user.id));
@@ -27,8 +29,13 @@ export function TourProvider({ online, children }: { online: boolean; children: 
 
   // Só na página inicial da visão: quem chegou por uma notificação quer resolver outra coisa.
   // Equipe e RH dependem do servidor; sem ele o tour mostraria telas vazias.
-  const { key, pages } = viewAt(pathname);
-  if (!running && pathname === pages[0].to && !seen.includes(key) && (online || key === 'employee'))
+  const { key, pages } = viewAt(pathname, viewsFor(session));
+  if (
+    !running &&
+    pathname === pages[0].to &&
+    !seen.includes(key) &&
+    (key === 'employee' ? tracksTime : online)
+  )
     setRunning(key);
 
   const close = () => {
@@ -41,15 +48,15 @@ export function TourProvider({ online, children }: { online: boolean; children: 
 
   const start = useMemo(
     () => (view: ViewKey) => {
-      void navigate(VIEWS.find((v) => v.key === view)!.pages[0].to);
+      void navigate(viewsFor(session).find((v) => v.key === view)!.pages[0].to);
       setRunning(view);
     },
-    [navigate],
+    [navigate, session],
   );
   return (
     <TourContext value={start}>
       {children}
-      {running && <Tour key={running} view={running} onClose={close} />}
+      {running && <Tour key={running} steps={tourOf(running, tracksTime)} onClose={close} />}
     </TourContext>
   );
 }

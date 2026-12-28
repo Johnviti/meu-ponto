@@ -142,7 +142,11 @@ export function createMockManagement(context: Context): Management {
 
   const inScope = (scope: ManagementScope) =>
     members.filter((m) =>
-      scope === 'hr' ? true : m.person.id !== me.id && m.managerId === me.id && !context.empty,
+      m === self && !config.tracksTime
+        ? false
+        : scope === 'hr'
+          ? true
+          : m.person.id !== me.id && m.managerId === me.id && !context.empty,
     );
   const reportOf = (m: Member, reference: string) =>
     buildMonthlyReport({
@@ -299,6 +303,7 @@ export function createMockManagement(context: Context): Management {
         });
       }),
     exportCardPdf: ({ scope }) => allowed(scope, () => fail('CANCELLED', 'Cancelado.')),
+    exportTeamPdf: ({ scope }) => allowed(scope, () => fail('CANCELLED', 'Cancelado.')),
     adjustments: ({ scope, list }) =>
       allowed(scope, () => {
         const items = inScope(scope).flatMap((m) =>
@@ -396,10 +401,11 @@ export function createMockManagement(context: Context): Management {
         ok({
           people: members.map((m, i) => ({
             ...m.person,
-            email: `pessoa${i + 1}@example.com`,
+            username: `pessoa${i + 1}`,
             status: 'active' as const,
             roles: m.roles,
             managerId: m.managerId,
+            tracksTime: m !== self || context.config.tracksTime,
             schedule: m === igor ? null : '08:00-17:00',
             lastSyncAt: null,
             self: m === self,

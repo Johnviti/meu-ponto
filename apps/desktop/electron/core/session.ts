@@ -1,6 +1,7 @@
 import {
   loginRequestSchema,
   loginResponseSchema,
+  passwordChangeSchema,
   tokensSchema,
   type DeviceInfo,
   type Tokens,
@@ -20,7 +21,9 @@ export interface Vault {
   decrypt(data: Uint8Array): string;
 }
 
-export const credentialsSchema = loginRequestSchema.pick({ email: true, password: true });
+export const credentialsSchema = loginRequestSchema.pick({ username: true, password: true });
+export const newPasswordSchema = passwordChangeSchema.omit({ device: true });
+type Credentials = z.output<typeof credentialsSchema> & { newPassword?: string };
 
 /** Uma sessão aberta. Cada login cria outro objeto: comparar a referência diz se ela ainda é a atual. */
 export interface ActiveSession {
@@ -85,7 +88,13 @@ export class SessionService {
     const config = this.active && this.store.getConfig(this.active.userId);
     if (!this.active || !config) return null;
     const { deviceStatus, needsReauth } = this.active;
-    return { user: config.user, deviceStatus, needsReauth, roles: config.roles };
+    return {
+      user: config.user,
+      deviceStatus,
+      needsReauth,
+      roles: config.roles,
+      tracksTime: config.tracksTime,
+    };
   }
 
   private persist(session: ActiveSession): void {
@@ -96,31 +105,36 @@ export class SessionService {
     this.store.saveSession({ ...session, tokens });
   }
 
-  async login(input: { email: string; password: string }): Promise<Session> {
+  login(input: z.input<typeof credentialsSchema>): Promise<Session> {
+    return this.enter(credentialsSchema.parse(input));
+  }
+
+  /** Troca a senha e entra com a nova. É o que a senha inicial permite fazer. */
+  changePassword(input: z.input<typeof newPasswordSchema>): Promise<Session> {
+    return this.enter(newPasswordSchema.parse(input));
+  }
+
+  private async enter(credentials: Credentials): Promise<Session> {
     if (this.loggingIn) throw new AppFailure('VALIDATION', 'Já há uma entrada em andamento.');
     this.loggingIn = true;
     try {
-      return await this.doLogin(credentialsSchema.parse(input));
+      return await this.doLogin(credentials);
     } finally {
       this.loggingIn = false;
     }
   }
 
-  private async doLogin({
-    email,
-    password,
-  }: {
-    email: string;
-    password: string;
-  }): Promise<Session> {
+  private async doLogin(credentials: Credentials): Promise<Session> {
+    const { newPassword } = credentials;
+    const changing = newPassword !== undefined;
     const { apiUrl } = this;
     const response = await this.api
-      .request(`${apiUrl}/auth/login`, {
-        body: { email, password, device: { id: this.deviceId, ...this.device } },
+      .request(`${apiUrl}/auth/${changing ? 'password' : 'login'}`, {
+        body: { ...credentials, device: { id: this.deviceId, ...this.device } },
         schema: loginResponseSchema,
       })
       .catch((error: unknown) => {
-        throw loginFailure(error);
+        throw changing ? changeFailure(error) : loginFailure(error);
       });
 
     const session: ActiveSession = {
@@ -130,7 +144,7 @@ export class SessionService {
       tokens: { accessToken: response.accessToken, refreshToken: response.refreshToken },
       needsReauth: false,
     };
-    const verifier = await createVerifier(password);
+    const verifier = await createVerifier(newPassword ?? credentials.password);
     this.store.upsertAccount(session.userId, apiUrl);
     try {
       await this.firstPull(session);
@@ -139,7 +153,12 @@ export class SessionService {
       if (!this.store.getConfig(session.userId)) {
         this.revoke(session);
         throw error instanceof ApiError
-          ? new AppFailure('OFFLINE', 'Não foi possível baixar seus dados. Tente de novo.')
+          ? new AppFailure(
+              'OFFLINE',
+              changing
+                ? 'Sua senha foi criada, mas não foi possível baixar seus dados. Volte e entre com a senha nova.'
+                : 'Não foi possível baixar seus dados. Tente de novo.',
+            )
           : error;
       }
     }
@@ -244,8 +263,26 @@ function loginFailure(error: unknown): unknown {
   if (error.status === null)
     return new AppFailure('OFFLINE', 'É preciso internet para entrar. Verifique a conexão.');
   if (error.status === 401)
-    return new AppFailure('INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
+    return new AppFailure('INVALID_CREDENTIALS', 'Usuário ou senha incorretos.');
+  if (error.code === 'PASSWORD_CHANGE_REQUIRED')
+    return new AppFailure('PASSWORD_CHANGE', error.message);
   // Colaborador inativo, computador bloqueado, excesso de tentativas: o servidor explica.
   if ([400, 403, 429].includes(error.status)) return new AppFailure('VALIDATION', error.message);
   return new AppFailure('INTERNAL', error.message);
+}
+
+/** Sem a resposta não há como saber se a senha já mudou. */
+function changeFailure(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error;
+  if (error.status === null || error.status >= 500)
+    return new AppFailure(
+      'OFFLINE',
+      'O servidor não confirmou a troca. Volte e tente entrar com a senha nova; se não der, use a inicial.',
+    );
+  if (error.status === 401)
+    return new AppFailure(
+      'INVALID_CREDENTIALS',
+      'A senha inicial não vale mais. Se você já criou a sua, volte e entre com ela.',
+    );
+  return loginFailure(error);
 }

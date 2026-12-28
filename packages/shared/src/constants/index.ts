@@ -17,6 +17,7 @@ export const ACTION_LABELS = {
 export const SYNC_STATUSES = ['pending', 'syncing', 'synced', 'retry', 'conflict', 'rejected'] as const;
 
 /** Máximo de operações por lote de envio. */
+export const MIN_PASSWORD_LENGTH = 8;
 export const SYNC_BATCH_SIZE = 50;
 
 /** Uma jornada aberta há mais que isto deixa de receber marcações (virou esquecimento). */

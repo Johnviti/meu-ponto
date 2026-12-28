@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ManagementScope, Role } from '@meuponto/shared';
+import type { Session } from './api';
 
 export type ViewKey = 'employee' | ManagementScope;
 
@@ -28,14 +29,24 @@ interface View {
   key: ViewKey;
   label: string;
   icon: LucideIcon;
-  /** null: todos têm. */
+  /** null: quem bate ponto. */
   role: Role | null;
   /** A primeira é a página inicial da visão. */
   pages: [Page, ...Page[]];
 }
 
+type Views = [View, ...View[]];
+
+const SETTINGS: Page = {
+  to: '/preferencias',
+  label: 'Preferências',
+  icon: Settings,
+  title: 'Preferências',
+  subtitle: 'Aplicativo e conta',
+};
+
 /** Cada visão é um aplicativo à parte: menu próprio, sem misturar o ponto da pessoa com o dos outros. */
-export const VIEWS: View[] = [
+const VIEWS: Views = [
   {
     key: 'employee',
     label: 'Meu ponto',
@@ -64,13 +75,7 @@ export const VIEWS: View[] = [
         title: 'Sincronização',
         subtitle: 'O que já está no servidor e o que falta enviar',
       },
-      {
-        to: '/preferencias',
-        label: 'Preferências',
-        icon: Settings,
-        title: 'Preferências',
-        subtitle: 'Aplicativo e conta',
-      },
+      SETTINGS,
     ],
   },
   {
@@ -152,11 +157,31 @@ export const viewBase = (scope: ManagementScope): string => (scope === 'team' ? 
 const under = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
-export const viewAt = (pathname: string): View =>
-  VIEWS.find((v) => v.role && under(pathname, v.pages[0].to)) ?? VIEWS[0]!;
+/**
+ * As visões da pessoa; a primeira é a que abre. Quem não bate ponto não tem "Meu ponto", e as
+ * preferências, que ficam nela, passam para o menu de cada visão de gestão.
+ */
+export function viewsFor({ roles, tracksTime }: Pick<Session, 'roles' | 'tracksTime'>): Views {
+  const managing = VIEWS.filter((v) => v.role && roles.includes(v.role));
+  if (tracksTime) return [VIEWS[0], ...managing];
+  const [first, ...rest] = managing.map((view): View => {
+    const settings = { ...SETTINGS, to: `${view.pages[0].to}${SETTINGS.to}` };
+    return { ...view, pages: [...view.pages, settings] };
+  });
+  return first
+    ? [first, ...rest]
+    : [{ ...VIEWS[0], label: 'Conta', icon: Settings, pages: [SETTINGS] }];
+}
+
+/** As preferências no menu desta visão ou, para quem bate ponto, em "Meu ponto". */
+export const settingsPath = ({ pages }: View): string =>
+  pages.find((p) => p.to.endsWith(SETTINGS.to))?.to ?? SETTINGS.to;
+
+export const viewAt = (pathname: string, views: Views): View =>
+  views.find((v) => v.role && under(pathname, v.pages[0].to)) ?? views[0];
 
 /** A página do menu em que o endereço está; páginas internas contam para a que leva a elas. */
-export function pageAt(pathname: string): Page {
-  const { pages } = viewAt(pathname);
+export function pageAt(pathname: string, views: Views): Page {
+  const { pages } = viewAt(pathname, views);
   return pages.slice(1).find((p) => under(pathname, p.to)) ?? pages[0];
 }

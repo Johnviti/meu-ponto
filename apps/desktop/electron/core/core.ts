@@ -147,7 +147,7 @@ export function createCore(options: CoreOptions) {
     takeReminders(): Reminder[] {
       const active = session.current();
       const preferences = settings.get();
-      if (!active || !preferences.notificationsEnabled || !session.view()) return [];
+      if (!active || !preferences.notificationsEnabled || !session.view()?.tracksTime) return [];
       const { userId, nowLocal, today } = reports.context();
       return dueReminders({
         dashboard: journey.dashboard(),

@@ -25,7 +25,7 @@ const subscribe =
 const methods = Object.fromEntries(
   Object.entries(METHODS).map(([group, names]) => [
     group,
-    Object.fromEntries(names.map((name) => [name, invoke(`${group}:${name}`)])),
+    Object.fromEntries(Object.keys(names).map((name) => [name, invoke(`${group}:${name}`)])),
   ]),
 ) as unknown as Omit<MeuPontoApi, 'events'>;
 

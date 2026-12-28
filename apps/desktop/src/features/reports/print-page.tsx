@@ -1,9 +1,9 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorBoundary } from '@/app/error-boundary';
 import { useQuery } from '@/hooks/use-query';
 import type { Result } from '@/lib/api';
-import { TimeCard, type TimeCardContent } from './time-card';
+import { TimeCard } from './time-card';
 
 const mark = (state: 'true' | 'error') => {
   document.body.dataset.ready = state;
@@ -12,7 +12,7 @@ const mark = (state: 'true' | 'error') => {
 export function PrintPage() {
   const { reference = '' } = useParams();
   const load = useCallback(() => window.meuPonto.reports.get({ reference }), [reference]);
-  return <PrintedCard load={load} />;
+  return <Printed load={load}>{(detail) => <TimeCard detail={detail} />}</Printed>;
 }
 
 /** Cartão de outra pessoa, salvo pelo gestor ou pelo RH. */
@@ -23,11 +23,15 @@ export function ManagedPrintPage() {
       window.meuPonto.management.card({ scope: scope === 'hr' ? 'hr' : 'team', userId, reference }),
     [scope, userId, reference],
   );
-  return <PrintedCard load={load} />;
+  return <Printed load={load}>{(detail) => <TimeCard detail={detail} />}</Printed>;
 }
 
 /** Só o documento. O processo principal espera data-ready antes de gerar o PDF. */
-function PrintedCard({ load }: { load: () => Promise<Result<TimeCardContent>> }) {
+export function Printed<T>(props: {
+  load: () => Promise<Result<T>>;
+  children: (data: T) => ReactNode;
+}) {
+  const { load, children } = props;
   const { data, error } = useQuery(load);
 
   useEffect(() => {
@@ -39,7 +43,7 @@ function PrintedCard({ load }: { load: () => Promise<Result<TimeCardContent>> })
   return (
     <ErrorBoundary onError={() => mark('error')}>
       <div className="bg-white">
-        {data && <TimeCard detail={data} />}
+        {data && children(data)}
         {error && <p role="alert">{error.message}</p>}
       </div>
     </ErrorBoundary>

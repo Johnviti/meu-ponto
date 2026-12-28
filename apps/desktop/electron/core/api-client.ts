@@ -8,6 +8,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number | null,
     message: string,
+    /** O código que a API mandou junto. */
+    readonly code: string | null = null,
   ) {
     super(message);
   }
@@ -56,6 +58,7 @@ export class ApiClient {
       throw new ApiError(
         response.status,
         known.success ? known.data.message : `O servidor respondeu com erro (${response.status}).`,
+        known.success ? known.data.code : null,
       );
     }
     const parsed = schema.safeParse(json);

@@ -184,7 +184,7 @@ describe('sincronização', () => {
       });
     h.server.pageSize = 3;
     h.open();
-    await h.core.session.login({ email: ' ANA@exemplo.com ', password: PASSWORD });
+    await h.core.session.login({ username: ' ANA ', password: PASSWORD });
     expect(h.core.store.entries(ANA)).toHaveLength(11);
   });
 
@@ -212,7 +212,7 @@ describe('sessão', () => {
     await expect(h.login()).rejects.toMatchObject({ code: 'OFFLINE' });
     h.backOnline();
     await expect(
-      h.core.session.login({ email: 'ana@exemplo.com', password: 'errada' }),
+      h.core.session.login({ username: 'ana', password: 'errada' }),
     ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
     expect(h.core.session.view()).toBeNull();
     expect(() => h.core.journey.punch('clock_in')).toThrow('Entre para continuar');

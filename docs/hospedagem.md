@@ -43,15 +43,27 @@ No computador de quem administra, crie `.env.producao` na raiz do projeto (o git
 DATABASE_URL=postgresql://...
 ```
 
-E rode os comandos com ele. As senhas são pedidas no terminal:
+E rode os comandos com ele:
 
 ```powershell
 pnpm build
-node --env-file=.env.producao apps/api/dist/admin/cli.js company:set --name "Empresa" --document "00.000.000/0001-00" --address "Rua, 100"
-node --env-file=.env.producao apps/api/dist/admin/cli.js user:create --name "Nome" --email nome@empresa.com.br --registration 001 --admission 2026-01-05
-node --env-file=.env.producao apps/api/dist/admin/cli.js schedule:set --email nome@empresa.com.br --from 2026-01-05
-node --env-file=.env.producao apps/api/dist/admin/cli.js user:set-roles --email nome@empresa.com.br --roles hr
+function admin { node --env-file=.env.producao apps/api/dist/admin/cli.js @args }
+admin company:set --name "Empresa" --document "00.000.000/0001-00" --address "Rua, 100"
 ```
+
+Quem bate ponto precisa de conta e jornada; gestor e RH, também do papel:
+
+```powershell
+admin user:create --name "Nome Sobrenome" --username nome.sobrenome --registration 001 --admission 2026-01-05
+admin schedule:set --username nome.sobrenome --from 2026-01-05 --start 08:00 --break-start 12:00 --break-end 13:00 --end 17:00
+admin user:set-roles --username nome.sobrenome --roles hr,manager
+admin user:set-manager --username outra.pessoa --manager nome.sobrenome
+```
+
+Quem só acompanha a equipe, sem bater ponto, leva `--no-clock` no `user:create` e não tem jornada.
+
+Cada `user:create` mostra **uma vez** a senha inicial. Entregue só à própria pessoa, por um canal privado. No primeiro
+acesso o aplicativo obriga a criar outra. Se ela esquecer: `admin user:reset-password --username nome.sobrenome`.
 
 Não ponha esse endereço no `.env` comum: o ambiente de desenvolvimento passaria a gravar no banco oficial.
 

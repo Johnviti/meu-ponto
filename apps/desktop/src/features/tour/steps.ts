@@ -120,15 +120,49 @@ const EMPLOYEE: TourStep[] = [
   },
 ];
 
-function managed(scope: 'team' | 'hr'): TourStep[] {
+const welcome = (text: string, tracksTime: boolean): Pick<TourStep, 'text' | 'target'> =>
+  tracksTime
+    ? {
+        text: `${text} O seu próprio ponto continua em "Meu ponto": troque de visão por este menu.`,
+        target: 'views',
+      }
+    : { text: `${text} Vamos passar juntos por cada tela, e nada será alterado.` };
+
+const FAREWELL: TourStep = {
+  title: 'É isso!',
+  text: 'Para rever este tour, vá em Preferências, na visão "Meu ponto".',
+};
+
+/** Quem não bate ponto tem as preferências na própria visão de gestão. */
+const ownSettings = (path: string): TourStep[] => [
+  open(path, 'as Preferências', 'A última tela. Clique no menu.'),
+  {
+    path,
+    title: 'Do seu jeito',
+    text: 'Escolha se o Meu Ponto abre junto com o Windows e se continua na bandeja ao fechar.',
+    target: 'settings-app',
+  },
+  {
+    path,
+    title: 'Pronto, você conhece tudo',
+    text: 'Quando quiser rever este tour, é só voltar aqui.',
+    target: 'settings-tour',
+  },
+];
+
+function managed(scope: 'team' | 'hr', tracksTime: boolean): TourStep[] {
   const team = scope === 'team';
   const base = team ? '/equipe' : '/rh';
   return [
     {
       path: base,
       title: team ? 'Esta é a sua equipe' : 'Esta é a visão do RH',
-      text: `${team ? 'Aqui você acompanha quem responde a você.' : 'Aqui você acompanha todos os colaboradores.'} O seu próprio ponto continua em "Meu ponto": troque de visão por este menu.`,
-      target: 'views',
+      ...welcome(
+        team
+          ? 'Aqui você acompanha quem responde a você.'
+          : 'Aqui você acompanha todos os colaboradores.',
+        tracksTime,
+      ),
     },
     {
       path: base,
@@ -164,14 +198,11 @@ function managed(scope: 'team' | 'hr'): TourStep[] {
     {
       path: `${base}/cartoes`,
       title: 'Quem já assinou',
-      text: 'Escolha o período e veja quem assinou, quem falta e quem precisa assinar de novo porque o cartão mudou.',
+      text: 'Escolha o período e veja quem assinou, quem falta e quem precisa assinar de novo. "Relatório em PDF" junta o resumo e o cartão de todos em um arquivo.',
       target: 'cards-people',
     },
     ...(team ? [] : HR_ONLY),
-    {
-      title: 'É isso!',
-      text: 'Para rever este tour, vá em Preferências, na visão "Meu ponto".',
-    },
+    ...(tracksTime ? [FAREWELL] : ownSettings(`${base}/preferencias`)),
   ];
 }
 
@@ -196,11 +227,14 @@ const HR_ONLY: TourStep[] = [
   },
 ];
 
-export const TOURS: Record<ViewKey, TourStep[]> = {
-  employee: EMPLOYEE,
-  team: managed('team'),
-  hr: managed('hr'),
-};
+const TOURS = {
+  punching: { employee: EMPLOYEE, team: managed('team', true), hr: managed('hr', true) },
+  managing: { employee: [], team: managed('team', false), hr: managed('hr', false) },
+} satisfies Record<string, Record<ViewKey, TourStep[]>>;
+
+/** Vazio quando a visão não tem tour: "Meu ponto" para quem não bate ponto. */
+export const tourOf = (view: ViewKey, tracksTime: boolean): TourStep[] =>
+  TOURS[tracksTime ? 'punching' : 'managing'][view];
 
 /** O próximo passo. Sem ter no que clicar, pula as páginas que só o clique abriria. */
 export function nextStep(steps: TourStep[], index: number, clicked: boolean): number {

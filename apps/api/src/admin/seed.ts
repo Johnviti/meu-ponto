@@ -34,9 +34,9 @@ import {
 } from './operations.js';
 
 /** Credenciais fictícias, só para desenvolvimento; a senha é a mesma. Documentadas em docs/api.md. */
-export const DEMO_EMAIL = 'demo@meuponto.test';
-export const DEMO_MANAGER_EMAIL = 'gestor@meuponto.test';
-export const DEMO_HR_EMAIL = 'rh@meuponto.test';
+export const DEMO_USERNAME = 'demo';
+export const DEMO_MANAGER_USERNAME = 'gestor';
+export const DEMO_HR_USERNAME = 'rh';
 export const DEMO_PASSWORD = 'demo-ponto-2026';
 
 const TIMEZONE = 'America/Maceio';
@@ -90,13 +90,13 @@ const TYPES: EventType[] = ['clock_in', 'break_start', 'break_end', 'clock_out']
 
 interface DemoPerson {
   name: string;
-  email: string;
+  username: string;
   registration: string;
   jobTitle: string;
   department: string;
   openingBankMinutes: number;
   roles: Role[];
-  managerEmail: string | null;
+  managerUsername: string | null;
   /** Onde começa na ROUTINE, para os horários não serem iguais entre as pessoas. */
   shift: number;
   special: Record<string, (string | null)[]>;
@@ -117,13 +117,13 @@ interface DemoPerson {
 const PEOPLE: DemoPerson[] = [
   {
     name: 'Helena Exemplo Rocha',
-    email: DEMO_HR_EMAIL,
+    username: DEMO_HR_USERNAME,
     registration: '000101',
     jobTitle: 'Analista de RH',
     department: 'Pessoas',
     openingBankMinutes: 95,
     roles: ['manager', 'hr'],
-    managerEmail: null,
+    managerUsername: null,
     shift: 6,
     special: {},
     onLeave: false,
@@ -133,13 +133,13 @@ const PEOPLE: DemoPerson[] = [
   },
   {
     name: 'Renato Exemplo Costa',
-    email: DEMO_MANAGER_EMAIL,
+    username: DEMO_MANAGER_USERNAME,
     registration: '000110',
     jobTitle: 'Coordenador de Sistemas',
     department: 'Tecnologia',
     openingBankMinutes: 210,
     roles: ['manager'],
-    managerEmail: DEMO_HR_EMAIL,
+    managerUsername: DEMO_HR_USERNAME,
     shift: 3,
     special: { '2026-12-18': ['08:00', '12:00', '13:00', null] },
     onLeave: false,
@@ -155,13 +155,13 @@ const PEOPLE: DemoPerson[] = [
   },
   {
     name: 'Marina Exemplo da Silva',
-    email: DEMO_EMAIL,
+    username: DEMO_USERNAME,
     registration: '000123',
     jobTitle: 'Analista de Sistemas',
     department: 'Tecnologia',
     openingBankMinutes: 454,
     roles: [],
-    managerEmail: DEMO_MANAGER_EMAIL,
+    managerUsername: DEMO_MANAGER_USERNAME,
     shift: 0,
     special: SPECIAL,
     onLeave: true,
@@ -177,13 +177,13 @@ const PEOPLE: DemoPerson[] = [
   },
   {
     name: 'Caio Exemplo Nunes',
-    email: 'caio@meuponto.test',
+    username: 'caio',
     registration: '000131',
     jobTitle: 'Desenvolvedor',
     department: 'Tecnologia',
     openingBankMinutes: -45,
     roles: [],
-    managerEmail: DEMO_MANAGER_EMAIL,
+    managerUsername: DEMO_MANAGER_USERNAME,
     shift: 2,
     special: { '2026-12-22': ['08:41', '12:00', '13:00', '17:04'] },
     onLeave: false,
@@ -199,13 +199,13 @@ const PEOPLE: DemoPerson[] = [
   },
   {
     name: 'Lívia Exemplo Prado',
-    email: 'livia@meuponto.test',
+    username: 'livia',
     registration: '000138',
     jobTitle: 'Analista de Suporte',
     department: 'Tecnologia',
     openingBankMinutes: 0,
     roles: [],
-    managerEmail: DEMO_MANAGER_EMAIL,
+    managerUsername: DEMO_MANAGER_USERNAME,
     shift: 5,
     special: { '2026-12-16': [null, null, null, null] },
     onLeave: false,
@@ -264,23 +264,24 @@ export async function seedDemo(db: Database, config: AppConfig): Promise<{ creat
 }
 
 async function seedPerson(db: Database, config: AppConfig, person: DemoPerson): Promise<number> {
-  const byEmail = async (email: string) =>
-    (await db.query<UserRow>('select * from users where email = $1', [email]))[0];
-  let user = await byEmail(person.email);
+  const byUsername = async (username: string) =>
+    (await db.query<UserRow>('select * from users where username = $1', [username]))[0];
+  let user = await byUsername(person.username);
   if (!user) {
-    const { name, email, registration, jobTitle, department, openingBankMinutes } = person;
+    const { name, username, registration, jobTitle, department, openingBankMinutes } = person;
     await createUser(
       db,
       {
-        ...{ id: randomUUID(), name, email, registration, jobTitle, department },
+        ...{ id: randomUUID(), name, username, registration, jobTitle, department },
         admissionDate: '2025-03-10',
         trackingStartDate: TRACKING_START,
         openingBankMinutes,
       },
       DEMO_PASSWORD,
+      { temporary: false },
     );
-    user = await byEmail(person.email);
-    const manager = person.managerEmail ? await byEmail(person.managerEmail) : null;
+    user = await byUsername(person.username);
+    const manager = person.managerUsername ? await byUsername(person.managerUsername) : null;
     await setAccess(
       db,
       user!.id,

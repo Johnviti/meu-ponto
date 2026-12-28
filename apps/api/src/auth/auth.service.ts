@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { LoginRequest, LoginResponse, RefreshRequest, Tokens } from '@meuponto/shared';
+import type {
+  LoginRequest,
+  LoginResponse,
+  PasswordChange,
+  RefreshRequest,
+  Tokens,
+} from '@meuponto/shared';
 import { audit } from '../common/audit.js';
 import { ApiException } from '../common/errors.js';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, lockUser, type Database, type Queryable } from '../database/database.js';
 import { toUserProfile, type UserRow } from '../sync/records.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { hashToken, issueRefreshToken, revokeFamily, revokeSessions } from './tokens.js';
 
 /**
@@ -24,11 +30,13 @@ export interface AuthContext {
 type DeviceStatus = 'primary' | 'secondary' | 'blocked';
 
 const invalidCredentials = () =>
-  new ApiException(401, 'INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
+  new ApiException(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos.');
 const invalidSession = () =>
   new ApiException(401, 'INVALID_TOKEN', 'Sessão expirada. Entre novamente.');
 const userInactive = () =>
   new ApiException(403, 'USER_INACTIVE', 'Usuário inativo. Procure o administrador.');
+const passwordChangeRequired = () =>
+  new ApiException(403, 'PASSWORD_CHANGE_REQUIRED', 'Crie a sua senha para continuar.');
 const deviceBlocked = () =>
   new ApiException(
     403,
@@ -50,8 +58,40 @@ export class AuthService {
     @Inject(JwtService) private readonly jwt: JwtService,
   ) {}
 
-  async login({ email, password, device }: LoginRequest): Promise<LoginResponse> {
-    const [user] = await this.db.query<UserRow>('select * from users where email = $1', [email]);
+  async login({ username, password, device }: LoginRequest): Promise<LoginResponse> {
+    const user = await this.identify(username, password);
+    // Nenhuma sessão nasce da senha inicial, que passou pela mão de outra pessoa.
+    if (user.must_change_password) throw passwordChangeRequired();
+    return this.open(user, device);
+  }
+
+  async changePassword(input: PasswordChange): Promise<LoginResponse> {
+    const { username, password, newPassword, device } = input;
+    const user = await this.identify(username, password);
+    if (newPassword === password)
+      throw new ApiException(400, 'VALIDATION', 'Escolha uma senha diferente da atual.');
+    if (newPassword.toLowerCase() === user.username)
+      throw new ApiException(400, 'VALIDATION', 'A senha não pode ser igual ao usuário.');
+    const passwordHash = await hashPassword(newPassword);
+    await this.db.transaction(async (tx) => {
+      await lockUser(tx, user.id);
+      // Se a senha mudou desde a conferência, a informada já não vale.
+      const [changed] = await tx.query(
+        `update users set password_hash = $2, must_change_password = false
+         where id = $1 and password_hash = $3 returning id`,
+        [user.id, passwordHash, user.password_hash],
+      );
+      if (!changed) throw invalidCredentials();
+      await revokeSessions(tx, user.id);
+      await audit(tx, { actor: 'colaborador', action: 'user.password_changed', userId: user.id });
+    });
+    return this.open(user, device);
+  }
+
+  private async identify(username: string, password: string): Promise<UserRow> {
+    const [user] = await this.db.query<UserRow>('select * from users where username = $1', [
+      username,
+    ]);
     const valid = await verifyPassword(password, user?.password_hash);
     if (!user || !valid) {
       if (user)
@@ -63,7 +103,10 @@ export class AuthService {
       throw invalidCredentials();
     }
     if (user.status !== 'active') throw userInactive();
+    return user;
+  }
 
+  private async open(user: UserRow, device: LoginRequest['device']): Promise<LoginResponse> {
     const owner = { userId: user.id, deviceId: device.id.toLowerCase() };
     // As recusas voltam como valor: lançar aqui dentro desfaria também o registro na auditoria.
     const outcome = await this.db.transaction(async (tx) => {

@@ -109,6 +109,11 @@ export class PushService {
     try {
       return await this.db.transaction(async (tx) => {
         await lockUser(tx, auth.userId);
+        const [user] = await tx.query<{ tracks_time: boolean }>(
+          'select tracks_time from users where id = $1',
+          [auth.userId],
+        );
+        if (!user!.tracks_time) return rejected('Esta conta não bate ponto.');
         switch (operation.kind) {
           case 'time_entry':
             return this.saveEntry(tx, auth, operation.payload);

@@ -18,7 +18,7 @@ const day = (date: string, times: string[]) => {
 };
 const config: RemoteConfig = {
   company: { name: 'Empresa', document: '00', address: '', closingDay: 15 },
-  user: { id: U, name: 'Ana', email: 'ana@exemplo.com', registration: '1', jobTitle: '', department: '', admissionDate: '2026-01-01', trackingStartDate: '2026-11-03', openingBankMinutes: 454 },
+  user: { id: U, name: 'Ana', username: 'ana', registration: '1', jobTitle: '', department: '', admissionDate: '2026-01-01', trackingStartDate: '2026-11-03', openingBankMinutes: 454 },
   schedules: [{ id: U, code: '01', workDays: [1, 2, 3, 4, 5], expectedStart: '08:00', expectedBreakStart: '12:00', expectedBreakEnd: '13:00', expectedEnd: '17:00', timezone: 'America/Maceio', version: 1, effectiveFrom: '2026-01-01', tolerancePerPunchMinutes: 5, toleranceDailyMinutes: 10 }],
   exceptions: [{ id: U, date: '2026-11-20', kind: 'holiday', label: 'Consciência Negra' }],
 };

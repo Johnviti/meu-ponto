@@ -86,6 +86,14 @@ export class ReportService {
     };
   }
 
+  /** Para o que grava: quem só gerencia não marca, não pede ajuste nem assina. */
+  ownContext(): UserContext {
+    const ctx = this.context();
+    if (!ctx.config.tracksTime)
+      throw new AppFailure('INVALID_ACTION', 'Esta conta não bate ponto.');
+    return ctx;
+  }
+
   private builder(ctx: UserContext): (reference: string) => BuiltReport {
     // Lidas uma vez por chamada, e só se algum período não estiver em cache.
     let entries: ReturnType<Store['entries']> | undefined;
@@ -160,6 +168,7 @@ export class ReportService {
 
   /** Cartões encerrados sem assinatura vigente, do mais antigo ao mais novo. */
   toSign(): ReportListItem[] {
+    if (!this.context().config.tracksTime) return [];
     return this.list()
       .filter((i) => i.status === 'awaiting_signature' || i.status === 'outdated')
       .reverse();
@@ -209,7 +218,7 @@ export class ReportService {
   }
 
   async sign(input: { reference: string; hash: string; password: string }): Promise<ReportDetail> {
-    const { userId } = this.session.require();
+    const { userId } = this.ownContext();
     this.assertSignable(input);
     await checkPassword(this.store, this.clock, userId, input.password);
 
@@ -246,7 +255,7 @@ export class ReportService {
         'REPORT_CHANGED',
         'O cartão mudou desde que você o abriu. Confira de novo antes de assinar.',
       );
-    const ctx = this.context();
+    const ctx = this.ownContext();
     return { ctx, built: this.builder(ctx)(reference) };
   }
 }

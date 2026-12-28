@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Download } from 'lucide-react';
 import {
   shiftReference,
   type Cards,
@@ -7,9 +8,11 @@ import {
   type ManagementScope,
 } from '@meuponto/shared';
 import { Badge, Seal } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Empty, LoadError, Loading } from '@/components/ui/states';
+import { useToast } from '@/components/ui/toast';
+import { useAction } from '@/hooks/use-action';
 import { useDashboard, useTimezone } from '@/hooks/use-dashboard';
 import { useQuery } from '@/hooks/use-query';
 import { cn } from '@/lib/cn';
@@ -75,7 +78,10 @@ function PeriodCards(props: {
           onPrevious={started ? () => goTo(-1) : null}
           onNext={reference < current ? () => goTo(1) : null}
         />
-        <SearchBox value={search} onChange={setSearch} />
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchBox value={search} onChange={setSearch} />
+          {total > 0 && <ExportTeamPdf scope={scope} reference={reference} />}
+        </div>
       </div>
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
@@ -119,6 +125,28 @@ function PeriodCards(props: {
         </Card>
       )}
     </>
+  );
+}
+
+/** Sempre todos do período, mesmo com a lista filtrada. */
+function ExportTeamPdf({ scope, reference }: { scope: ManagementScope; reference: string }) {
+  const { busy, run } = useAction();
+  const toast = useToast();
+  const save = async () => {
+    const result = await run(() => window.meuPonto.management.exportTeamPdf({ scope, reference }));
+    if (result.ok) toast.success(`PDF salvo em ${result.data.path}`);
+    else if (result.error.code !== 'CANCELLED') toast.error(result.error.message);
+  };
+  return (
+    <Button
+      variant="outline"
+      loading={busy}
+      title="Resumo do período e o cartão de cada pessoa, em um só arquivo"
+      onClick={() => void save()}
+    >
+      {!busy && <Download className="size-4" aria-hidden />}{' '}
+      {busy ? 'Montando o relatório...' : 'Relatório em PDF'}
+    </Button>
   );
 }
 

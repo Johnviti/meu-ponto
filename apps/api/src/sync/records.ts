@@ -15,7 +15,7 @@ import type { Queryable } from '../database/database.js';
 export interface UserRow {
   id: string;
   name: string;
-  email: string;
+  username: string;
   registration: string;
   job_title: string;
   department: string;
@@ -25,6 +25,10 @@ export interface UserRow {
   password_hash: string;
   status: 'active' | 'inactive';
   manager_id: string | null;
+  /** false: conta só de gestão, que não bate ponto. */
+  tracks_time: boolean;
+  /** Ainda com a senha inicial. */
+  must_change_password: boolean;
 }
 
 interface SyncedRow {
@@ -80,7 +84,7 @@ export interface SignatureRow extends SyncedRow {
 export const toUserProfile = (r: UserRow): UserProfile => ({
   id: r.id,
   name: r.name,
-  email: r.email,
+  username: r.username,
   registration: r.registration,
   jobTitle: r.job_title,
   department: r.department,
@@ -265,7 +269,14 @@ export async function loadRemoteConfig(q: Queryable, userId: string): Promise<Re
     [userId],
   );
   const roles = await loadRoles(q, userId);
-  return { company: company!, user: toUserProfile(user!), schedules, exceptions, roles };
+  return {
+    company: company!,
+    user: toUserProfile(user!),
+    schedules,
+    exceptions,
+    roles,
+    tracksTime: user!.tracks_time,
+  };
 }
 
 export const loadRoles = async (q: Queryable, userId: string): Promise<Role[]> =>

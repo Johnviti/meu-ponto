@@ -5,6 +5,7 @@ import {
   effectiveEntries,
   EVENT_LABELS,
   localToUtc,
+  MIN_PASSWORD_LENGTH,
   periodOf,
   timeToMinutes,
   type CardStatus,
@@ -44,14 +45,13 @@ import {
 
 import { suspiciousEntries } from './queries.js';
 
-export const MIN_PASSWORD_LENGTH = 8;
 const CLI = 'cli';
 
-export async function findUser(q: Queryable, email: string): Promise<UserRow> {
-  const [user] = await q.query<UserRow>('select * from users where email = $1', [
-    email.trim().toLowerCase(),
+export async function findUser(q: Queryable, username: string): Promise<UserRow> {
+  const [user] = await q.query<UserRow>('select * from users where username = $1', [
+    username.trim().toLowerCase(),
   ]);
-  if (!user) throw new SetupError(`Nenhum colaborador com o e-mail ${email}.`);
+  if (!user) throw new SetupError(`Nenhum colaborador com o usuário ${username}.`);
   return user;
 }
 
@@ -85,22 +85,28 @@ const checkPassword = (password: string) => {
     throw new SetupError(`A senha precisa ter ao menos ${MIN_PASSWORD_LENGTH} caracteres.`);
 };
 
+/**
+ * tracksTime false: só gerencia, não bate ponto. temporary: a senha é inicial, e a pessoa cria a
+ * dela no primeiro acesso.
+ */
 export async function createUser(
   db: Database,
   profile: UserProfile,
   password: string,
+  { tracksTime = true, temporary = true } = {},
 ): Promise<void> {
   checkPassword(password);
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
     const rows = await tx.query(
-      `insert into users (id, name, email, registration, job_title, department, admission_date,
-         tracking_start_date, opening_bank_minutes, password_hash)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (email) do nothing returning id`,
+      `insert into users (id, name, username, registration, job_title, department, admission_date,
+         tracking_start_date, opening_bank_minutes, password_hash, tracks_time,
+         must_change_password)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (username) do nothing returning id`,
       [
         profile.id,
         profile.name,
-        profile.email,
+        profile.username,
         profile.registration,
         profile.jobTitle,
         profile.department,
@@ -108,38 +114,86 @@ export async function createUser(
         profile.trackingStartDate,
         profile.openingBankMinutes,
         passwordHash,
+        tracksTime,
+        temporary,
       ],
     );
     if (!rows.length)
-      throw new SetupError(`Já existe um colaborador com o e-mail ${profile.email}.`);
+      throw new SetupError(`Já existe um colaborador com o usuário ${profile.username}.`);
     await audit(tx, {
       actor: CLI,
       action: 'user.create',
       userId: profile.id,
-      detail: { ...profile },
+      detail: { ...profile, tracksTime },
     });
   });
 }
 
-export async function setPassword(db: Database, email: string, password: string): Promise<void> {
+/** Volta a uma senha inicial: a pessoa cria outra ao entrar. */
+export async function resetPassword(
+  db: Database,
+  username: string,
+  password: string,
+): Promise<void> {
   checkPassword(password);
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
-    const user = await findUser(tx, email);
+    const user = await findUser(tx, username);
     await lockUser(tx, user.id);
-    await tx.query('update users set password_hash = $2 where id = $1', [user.id, passwordHash]);
+    await tx.query(
+      'update users set password_hash = $2, must_change_password = true where id = $1',
+      [user.id, passwordHash],
+    );
     await revokeSessions(tx, user.id);
-    await audit(tx, { actor: CLI, action: 'user.set_password', userId: user.id });
+    await audit(tx, { actor: CLI, action: 'user.reset_password', userId: user.id });
+  });
+}
+
+/** Passa a bater ponto a partir de trackingStart, ou deixa de bater se ainda não há nada registrado. */
+export async function setTimeTracking(
+  db: Database,
+  username: string,
+  trackingStart: string | null,
+): Promise<UserRow> {
+  return db.transaction(async (tx) => {
+    const user = await findUser(tx, username);
+    await lockUser(tx, user.id);
+    const tracksTime = trackingStart !== null;
+    if (user.tracks_time === tracksTime)
+      throw new SetupError(`${user.name} já ${tracksTime ? 'bate' : 'não bate'} ponto.`);
+    if (!tracksTime) {
+      // O cartão de quem já marcou ponto é documento: não pode sumir das listas.
+      const [used] = await tx.query(
+        `select 1 from time_entries where user_id = $1
+         union all select 1 from adjustment_requests where user_id = $1
+         union all select 1 from report_signatures where user_id = $1 limit 1`,
+        [user.id],
+      );
+      if (used)
+        throw new SetupError(`${user.name} já tem registros de ponto, e eles precisam continuar.`);
+    }
+    await tx.query(
+      `update users set tracks_time = $2,
+         tracking_start_date = coalesce($3::date, tracking_start_date) where id = $1`,
+      [user.id, tracksTime, trackingStart],
+    );
+    await audit(tx, {
+      actor: CLI,
+      action: 'user.time_tracking',
+      userId: user.id,
+      detail: { tracksTime, trackingStart },
+    });
+    return user;
   });
 }
 
 export async function setUserStatus(
   db: Database,
-  email: string,
+  username: string,
   status: UserRow['status'],
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const user = await findUser(tx, email);
+    const user = await findUser(tx, username);
     await lockUser(tx, user.id);
     await tx.query('update users set status = $2 where id = $1', [user.id, status]);
     if (status === 'inactive') await revokeSessions(tx, user.id);
@@ -429,7 +483,7 @@ export interface SignatureStatus {
   suspicious: number;
 }
 
-/** managerId: só a equipe dele. Sem ele, todos os ativos. */
+/** Quem bate ponto. managerId: só a equipe dele. Sem ele, todos os ativos. */
 export async function reportStatus(
   db: Queryable,
   reference: string,
@@ -437,7 +491,7 @@ export async function reportStatus(
   managerId: string | null = null,
 ): Promise<SignatureStatus[]> {
   const users = await db.query<UserRow>(
-    `select * from users where status = 'active' and ($1::uuid is null or manager_id = $1)
+    `select * from users where status = 'active' and tracks_time and ($1::uuid is null or manager_id = $1)
      order by name, id`,
     [managerId],
   );
@@ -542,7 +596,7 @@ async function checkManager(tx: Queryable, user: UserRow, managerId: string): Pr
 }
 
 export interface DeviceRow {
-  email: string;
+  username: string;
   user_id: string;
   id: string;
   name: string;
@@ -550,21 +604,21 @@ export interface DeviceRow {
   last_sync_at: string | null;
 }
 
-/** O mesmo computador pode ter dois colaboradores: sem --email, o id precisa ser de um só. */
+/** O mesmo computador pode ter dois colaboradores: sem --username, o id precisa ser de um só. */
 export async function findDevice(
   q: Queryable,
   deviceId: string,
-  email?: string,
+  username?: string,
 ): Promise<DeviceRow> {
   const devices = await q.query<DeviceRow>(
-    `select u.email, d.* from devices d join users u on u.id = d.user_id
-     where d.id = $1 and ($2::text is null or u.email = $2)`,
-    [deviceId, email?.trim().toLowerCase() ?? null],
+    `select u.username, d.* from devices d join users u on u.id = d.user_id
+     where d.id = $1 and ($2::text is null or u.username = $2)`,
+    [deviceId, username?.trim().toLowerCase() ?? null],
   );
   if (!devices.length) throw new SetupError('Dispositivo não encontrado.');
   if (devices.length > 1)
     throw new SetupError(
-      `Computador usado por ${devices.map((d) => d.email).join(' e ')}. Informe --email.`,
+      `Computador usado por ${devices.map((d) => d.username).join(' e ')}. Informe --username.`,
     );
   return devices[0]!;
 }
@@ -573,10 +627,10 @@ export async function setDeviceStatus(
   db: Database,
   deviceId: string,
   status: 'primary' | 'blocked',
-  email?: string,
+  username?: string,
 ): Promise<DeviceRow> {
   return db.transaction(async (tx) => {
-    const device = await findDevice(tx, deviceId, email);
+    const device = await findDevice(tx, deviceId, username);
     await lockUser(tx, device.user_id);
     if (status === 'primary')
       await tx.query(

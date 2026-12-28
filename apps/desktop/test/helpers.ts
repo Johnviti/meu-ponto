@@ -1,6 +1,7 @@
 import {
   localToUtc,
   loginRequestSchema,
+  passwordChangeSchema,
   pushRequestSchema,
   refreshRequestSchema,
   syncOperationSchema,
@@ -52,7 +53,7 @@ export function configFor(id: string, name: string): RemoteConfig {
     user: {
       id,
       name,
-      email: `${name.toLowerCase()}@exemplo.com`,
+      username: `${name.toLowerCase()}`,
       registration: '1',
       jobTitle: 'Analista',
       department: 'TI',
@@ -78,6 +79,7 @@ export function configFor(id: string, name: string): RemoteConfig {
     ],
     exceptions: [],
     roles: [],
+    tracksTime: true,
   };
 }
 
@@ -98,6 +100,12 @@ export class FakeServer {
   readonly requests: { url: string; authorization: string | null; body: unknown }[] = [];
   online = true;
   refuseRefresh = false;
+  /** Por usuário; quem não está aqui usa PASSWORD. */
+  readonly passwords: Record<string, string> = {};
+  /** Usuários ainda com a senha inicial. */
+  readonly temporary = new Set<string>();
+  /** Troca a senha, mas a resposta não chega. */
+  loseNextPasswordChange = false;
   /** Processa o próximo push, mas a resposta não chega. */
   loseNextPush = false;
   /** Recusa por id: 'conflict' também grava; 'rejected' não. */
@@ -149,9 +157,23 @@ export class FakeServer {
     const unauthorized = () => json({ code: 'UNAUTHORIZED', message: 'Não autorizado.' }, 401);
 
     if (pathname === '/auth/login') {
-      const { email, password } = loginRequestSchema.parse(body);
-      const config = Object.values(this.configs).find((c) => c.user.email === email);
-      if (!config || password !== PASSWORD) return unauthorized();
+      const { username, password } = loginRequestSchema.parse(body);
+      const config = Object.values(this.configs).find((c) => c.user.username === username);
+      if (!config || password !== (this.passwords[username] ?? PASSWORD)) return unauthorized();
+      if (this.temporary.has(username))
+        return json({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Crie a sua senha.' }, 403);
+      return json({ ...this.issue(config.user.id), user: config.user, deviceStatus: 'primary' });
+    }
+    if (pathname === '/auth/password') {
+      const { username, password, newPassword } = passwordChangeSchema.parse(body);
+      const config = Object.values(this.configs).find((c) => c.user.username === username);
+      if (!config || password !== (this.passwords[username] ?? PASSWORD)) return unauthorized();
+      this.passwords[username] = newPassword;
+      this.temporary.delete(username);
+      if (this.loseNextPasswordChange) {
+        this.loseNextPasswordChange = false;
+        throw new TypeError('connection reset');
+      }
       return json({ ...this.issue(config.user.id), user: config.user, deviceStatus: 'primary' });
     }
     if (pathname === '/auth/refresh') {
@@ -303,7 +325,7 @@ export class Harness {
   }
 
   async login(name: 'ana' | 'bia' = 'ana'): Promise<void> {
-    await this.core.session.login({ email: `${name}@exemplo.com`, password: PASSWORD });
+    await this.core.session.login({ username: `${name}`, password: PASSWORD });
     await this.idle();
   }
 

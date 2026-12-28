@@ -7,7 +7,7 @@ const dateTime = (iso: string) => iso.slice(0, 19).replace('T', ' ');
 
 type AdjustmentView = AdjustmentRow & {
   name: string;
-  email: string;
+  username: string;
   registration: string;
   device_name: string;
   original: EntryRow | null;
@@ -26,7 +26,7 @@ export async function findAdjustments(
   filter: { id?: string; status?: AdjustmentRow['status'] },
 ): Promise<AdjustmentView[]> {
   return q.query<AdjustmentView>(
-    `select a.*, u.name, u.email, u.registration, d.name as device_name, to_jsonb(e) as original
+    `select a.*, u.name, u.username, u.registration, d.name as device_name, to_jsonb(e) as original
      from adjustment_requests a join users u on u.id = a.user_id
      join devices d on d.user_id = a.user_id and d.id = a.device_id
      left join time_entries e on e.id = a.time_entry_id
@@ -42,7 +42,7 @@ export function describeAdjustment(a: AdjustmentView): string[] {
   const type = a.original?.event_type ?? a.event_type;
   return [
     `${a.id}  [${STATUS[a.status]}]`,
-    `  Colaborador: ${a.name} (${a.email}, matrícula ${a.registration})`,
+    `  Colaborador: ${a.name} (${a.username}, matrícula ${a.registration})`,
     `  Pedido: ${KINDS[a.kind]}, jornada de ${formatDate(workDate)}`,
     ...(a.original && a.original.work_date !== a.work_date
       ? [`  Atenção: o pedido cita ${formatDate(a.work_date)}, mas a marcação é de outro dia.`]
@@ -88,8 +88,8 @@ export async function findEntry(
   q: Queryable,
   id: string,
 ): Promise<{ entry: TimeEntry; description: string[] } | null> {
-  const [row] = await q.query<EntryRow & { name: string; email: string; device_name: string }>(
-    `select e.*, u.name, u.email, d.name as device_name from time_entries e
+  const [row] = await q.query<EntryRow & { name: string; username: string; device_name: string }>(
+    `select e.*, u.name, u.username, d.name as device_name from time_entries e
      join users u on u.id = e.user_id join devices d on d.user_id = e.user_id and d.id = e.device_id
      where e.id = $1`,
     [id],
@@ -99,7 +99,7 @@ export async function findEntry(
     entry: toEntry(row),
     description: [
       `${EVENT_LABELS[row.event_type]} ${dateTime(row.local_datetime)}, jornada de ${formatDate(row.work_date)}`,
-      `  Colaborador: ${row.name} (${row.email})`,
+      `  Colaborador: ${row.name} (${row.username})`,
       `  Recebida em ${dateTime(row.recorded_at_server)} UTC, do computador ${row.device_name}`,
       ...(row.conflict_reason ? [`  Conflito: ${row.conflict_reason}`] : []),
     ],
@@ -109,7 +109,7 @@ export async function findEntry(
 export interface SuspiciousEntry {
   userId: string;
   name: string;
-  email: string;
+  username: string;
   id: string;
   workDate: string;
   eventType: EventType;
@@ -126,11 +126,11 @@ export async function suspiciousEntries(
   const rows = await q.query<
     EntryRow & {
       name: string;
-      email: string;
+      username: string;
       logs: { action: string; warnings: string[] | null }[];
     }
   >(
-    `select e.*, u.name, u.email, l.logs
+    `select e.*, u.name, u.username, l.logs
      from time_entries e join users u on u.id = e.user_id
      cross join lateral (
        select coalesce(jsonb_agg(jsonb_build_object('action', a.action, 'warnings', a.detail -> 'warnings')
@@ -140,13 +140,13 @@ export async function suspiciousEntries(
      ) l
      where ($1::date is null or e.work_date between $1 and $2)
        and (e.clock_suspect or e.conflict_reason is not null or l.logs <> '[]')
-     order by u.name, u.email, e.work_date, e.local_datetime`,
+     order by u.name, u.username, e.work_date, e.local_datetime`,
     [range?.start ?? null, range?.end ?? null],
   );
   return rows.map((r) => ({
     userId: r.user_id,
     name: r.name,
-    email: r.email,
+    username: r.username,
     id: r.id,
     workDate: r.work_date,
     eventType: r.event_type,
@@ -166,7 +166,7 @@ export async function suspiciousEntries(
 }
 
 export const describeSuspicious = (e: SuspiciousEntry): string[] => [
-  `${e.name} (${e.email}), jornada de ${formatDate(e.workDate)}`,
+  `${e.name} (${e.username}), jornada de ${formatDate(e.workDate)}`,
   `  ${EVENT_LABELS[e.eventType]} ${dateTime(e.localDatetime)}, recebida em ${dateTime(e.recordedAt)} UTC  [${e.id}]`,
   ...e.reasons.map((reason) => `  - ${reason}`),
 ];

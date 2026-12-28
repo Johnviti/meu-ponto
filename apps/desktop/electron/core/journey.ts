@@ -75,7 +75,7 @@ export class JourneyService {
       throw new AppFailure('INVALID_ACTION', 'Aguarde um instante antes da próxima marcação.');
     }
 
-    const ctx = this.reports.context();
+    const ctx = this.reports.ownContext();
     const { workDate } = ctx;
     const actions = availableActions(ctx.recent.filter((e) => e.workDate === workDate));
     if (!actions.includes(eventType))

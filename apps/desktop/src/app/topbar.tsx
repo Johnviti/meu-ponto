@@ -14,7 +14,13 @@ export function Heading({ title, subtitle }: { title: string; subtitle: string }
   );
 }
 
-export function Topbar({ sync, children }: { sync: SyncState | null; children: ReactNode }) {
+export function Topbar(props: {
+  sync: SyncState | null;
+  /** Quem não bate ponto não tem o que enviar nem a tela de sincronização. */
+  tracksTime: boolean;
+  children: ReactNode;
+}) {
+  const { sync, tracksTime, children } = props;
   return (
     <header className="mx-auto flex w-full max-w-[1480px] shrink-0 items-center justify-between gap-4 px-6 pt-5 pb-3 print:hidden">
       {children}
@@ -36,13 +42,15 @@ export function Topbar({ sync, children }: { sync: SyncState | null; children: R
             )}
             {sync.online ? 'Conectado' : 'Sem conexão'}
           </span>
-          <Link
-            to="/sincronizacao"
-            title="Ver sincronização"
-            className="flex h-10 items-center gap-3 rounded-full bg-white px-4 shadow-card hover:bg-lilac-soft"
-          >
-            <SyncSummary sync={sync} />
-          </Link>
+          {tracksTime && (
+            <Link
+              to="/sincronizacao"
+              title="Ver sincronização"
+              className="flex h-10 items-center gap-3 rounded-full bg-white px-4 shadow-card hover:bg-lilac-soft"
+            >
+              <SyncSummary sync={sync} />
+            </Link>
+          )}
         </div>
       )}
     </header>

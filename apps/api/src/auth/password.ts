@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
+import { randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 const COST = { N: 2 ** 15, r: 8, p: 3 };
 const KEY_LENGTH = 32;
@@ -22,6 +22,15 @@ export async function hashPassword(password: string): Promise<string> {
     '$',
   );
 }
+
+/** Sem letras e números que se confundem quando alguém lê ou dita. */
+const READABLE = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Senha inicial, ex.: "k7mpx-3wqrt". */
+export const generatePassword = (): string =>
+  Array.from({ length: 10 }, () => READABLE[randomInt(READABLE.length)])
+    .join('')
+    .replace(/^.{5}/, '$&-');
 
 const DUMMY = [
   'scrypt',

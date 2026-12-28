@@ -6,6 +6,7 @@ import { LoginPage } from '@/features/auth/login-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { HistoryPage } from '@/features/history/history-page';
 import { ManagedPrintPage, PrintPage } from '@/features/reports/print-page';
+import { TeamPrintPage } from '@/features/reports/team-print-page';
 import { ReportPage } from '@/features/reports/report-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 import { SettingsPage } from '@/features/settings/settings-page';
@@ -19,6 +20,7 @@ import { SuspiciousPage } from '@/features/management/suspicious-page';
 import { DashboardProvider } from '@/hooks/use-dashboard';
 import { PendingProvider } from '@/hooks/use-pending';
 import { SessionProvider, useSessionQuery } from '@/hooks/use-session';
+import { viewsFor } from '@/lib/views';
 import { Layout } from './layout';
 
 export function App() {
@@ -27,6 +29,7 @@ export function App() {
       <Routes>
         {/* Janela oculta que gera o PDF: sem layout e sem depender do restante do aplicativo. */}
         <Route path="/imprimir/cartao/:reference" element={<PrintPage />} />
+        <Route path="/imprimir/:scope/periodo/:reference" element={<TeamPrintPage />} />
         <Route path="/imprimir/:scope/:userId/:reference" element={<ManagedPrintPage />} />
         <Route
           path="*"
@@ -63,19 +66,28 @@ function Main() {
       </div>
     );
   if (!data.session) return <LoginPage />;
-  const { user, roles } = data.session;
+  const { user, roles, tracksTime } = data.session;
+  const home = viewsFor(data.session)[0].pages[0].to;
+  // Quem não bate ponto tem as preferências dentro de cada visão de gestão.
+  const settings = !tracksTime && <Route path="preferencias" element={<SettingsPage />} />;
   return (
     // Trocar de colaborador descarta tudo que estava carregado.
     <DashboardProvider key={user.id}>
       <PendingProvider enabled={roles.length > 0}>
         <Routes>
           <Route element={<Layout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="historico" element={<HistoryPage />} />
-            <Route path="cartoes" element={<ReportsPage />} />
-            <Route path="cartoes/:reference" element={<ReportPage />} />
-            <Route path="sincronizacao" element={<SyncPage />} />
-            <Route path="preferencias" element={<SettingsPage />} />
+            {tracksTime && (
+              <>
+                <Route index element={<DashboardPage />} />
+                <Route path="historico" element={<HistoryPage />} />
+                <Route path="cartoes" element={<ReportsPage />} />
+                <Route path="cartoes/:reference" element={<ReportPage />} />
+                <Route path="sincronizacao" element={<SyncPage />} />
+              </>
+            )}
+            {(tracksTime || home === '/preferencias') && (
+              <Route path="preferencias" element={<SettingsPage />} />
+            )}
             {/* Sem o papel a rota não existe; se ele for retirado, a tela volta para o início. */}
             {roles.includes('manager') && (
               <Route path="equipe">
@@ -83,6 +95,7 @@ function Main() {
                 <Route path="solicitacoes" element={<AdjustmentsPage scope="team" />} />
                 <Route path="cartoes" element={<CardsPage scope="team" />} />
                 <Route path="pessoas/:userId" element={<PersonPage scope="team" />} />
+                {settings}
               </Route>
             )}
             {roles.includes('hr') && (
@@ -93,9 +106,10 @@ function Main() {
                 <Route path="conferencia" element={<SuspiciousPage />} />
                 <Route path="acessos" element={<StaffPage />} />
                 <Route path="pessoas/:userId" element={<PersonPage scope="hr" />} />
+                {settings}
               </Route>
             )}
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to={home} replace />} />
           </Route>
         </Routes>
       </PendingProvider>

@@ -163,10 +163,11 @@ export const voidRequestSchema = z.object({ reason: z.string().trim().min(5).max
 export const staffSchema = z.object({
   people: z.array(
     personSchema.extend({
-      email: z.string(),
+      username: z.string(),
       status: z.enum(['active', 'inactive']),
       roles: z.array(roleSchema),
       managerId: uuidSchema.nullable(),
+      tracksTime: z.boolean(),
       /** Ex.: "08:00-17:00"; null quando falta definir. */
       schedule: z.string().nullable(),
       lastSyncAt: utcSchema.nullable(),

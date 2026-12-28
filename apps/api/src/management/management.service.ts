@@ -106,6 +106,7 @@ export class ManagementService {
     const period = periodForDate(localToday(now, []), closingDay);
     const people: OverviewPerson[] = [];
     for (const user of await this.users(viewer)) {
+      if (!user.tracks_time) continue;
       const data = await loadReportData(this.db, user.id);
       people.push({
         ...toPerson(user),
@@ -142,6 +143,7 @@ export class ManagementService {
   async card(viewer: Viewer, userId: string, reference: string | null): Promise<PersonCard> {
     await assertVisible(this.db, viewer, userId);
     const [user] = await this.db.query<UserRow>('select * from users where id = $1', [userId]);
+    if (!user!.tracks_time) throw new ApiException(404, 'NOT_FOUND', 'Esta pessoa não bate ponto.');
     const data = await loadReportData(this.db, userId);
     const now = this.config.now();
     const { first, current } = referenceRange(data, localToday(now, data.config.schedules));
@@ -238,10 +240,11 @@ export class ManagementService {
     return {
       people: (await this.users(viewer, true)).map((u) => ({
         ...toPerson(u),
-        email: u.email,
+        username: u.username,
         status: u.status,
         roles: roles.filter((r) => r.user_id === u.id).map((r) => r.role),
         managerId: u.manager_id,
+        tracksTime: u.tracks_time,
         schedule: schedules.find((s) => s.user_id === u.id)?.label ?? null,
         lastSyncAt: u.last_sync_at,
         self: u.id === viewer.userId,

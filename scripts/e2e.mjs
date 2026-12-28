@@ -4,7 +4,15 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +24,7 @@ const temp = mkdtempSync(join(tmpdir(), 'meu-ponto-e2e-'));
 const shots = process.env.E2E_SHOTS;
 const API = 3399;
 const PROXY = 3398;
-const demo = { email: 'demo@meuponto.test', password: 'demo-ponto-2026' };
+const demo = { username: 'demo', password: 'demo-ponto-2026' };
 const env = {
   ...process.env,
   PORT: String(API),
@@ -140,19 +148,19 @@ const call = (path, input) =>
     },
     [path, input],
   );
-const signIn = async (email) => {
-  await page.getByLabel('E-mail').fill(email);
+const signIn = async (username) => {
+  await page.getByLabel('Usuário').fill(username);
   await page.getByLabel('Senha', { exact: true }).fill(demo.password);
   await page.getByRole('button', { name: /entrar/i }).click();
   await until(
-    `sessão de ${email}`,
-    async () => (await call('auth.getSession'))?.user.email === email,
+    `sessão de ${username}`,
+    async () => (await call('auth.getSession'))?.user.username === username,
   );
 };
-const switchTo = async (email) => {
+const switchTo = async (username) => {
   await call('auth.logout');
   await page.reload();
-  await signIn(email);
+  await signIn(username);
 };
 /** Percorre o tour inteiro só com o Enter e devolve os títulos dos passos. */
 const walkTour = async (first) => {
@@ -179,6 +187,15 @@ const shot = (name) => shots && page.screenshot({ path: join(shots, `${name}.png
 
 try {
   admin('seed:demo');
+  // Uma gestora que não bate ponto, criada como na implantação.
+  const created = admin(
+    'user:create',
+    ...['--name', 'Isadora Exemplo Lima', '--username', 'isadora.lima', '--no-clock'],
+    ...['--registration', '000150', '--admission', '2026-01-05'],
+  );
+  const initial = /Senha inicial: (\S+)/.exec(created)[1];
+  admin('user:set-roles', '--username', 'isadora.lima', '--roles', 'manager');
+  admin('user:set-manager', '--username', 'livia', '--manager', 'isadora.lima');
   await startApi();
   await new Promise((r) => proxy.listen(PROXY, '127.0.0.1', r));
   step('API no ar e semeada');
@@ -191,7 +208,7 @@ try {
     'o endereço não é assunto de quem usa',
   );
   await assert.rejects(call('settings.update', { apiUrl: 'https://outro.exemplo.com' }));
-  await signIn(demo.email);
+  await signIn(demo.username);
   await page.getByRole('heading', { name: 'Boas-vindas ao Meu Ponto' }).waitFor();
   assert.ok(
     await page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth)),
@@ -374,7 +391,7 @@ try {
   assert.deepEqual((await call('auth.getSession')).roles, []);
   await assert.rejects(call('management.overview', { scope: 'team' }), /FORBIDDEN/);
 
-  await switchTo('gestor@meuponto.test');
+  await switchTo('gestor');
   await page.getByRole('link', { name: /Minha equipe/ }).click();
   assert.ok((await walkTour('Esta é a sua equipe')).includes('O cartão de cada pessoa'));
   await page.getByRole('link', { name: 'Equipe', exact: true }).click();
@@ -403,7 +420,7 @@ try {
   await assert.rejects(call('management.staff'), /FORBIDDEN/);
   step('gestor aprovou o pedido da equipe e salvou o PDF; área do RH recusada');
 
-  await switchTo('rh@meuponto.test');
+  await switchTo('rh');
   await page.getByRole('link', { name: /^RH/ }).click();
   assert.ok((await walkTour('Esta é a visão do RH')).includes('Papéis e equipes'));
   await page.getByRole('link', { name: 'Acessos' }).click();
@@ -414,12 +431,44 @@ try {
   await shot('real-acessos');
   step('RH tirou a colaboradora da equipe');
 
-  await switchTo('gestor@meuponto.test');
+  // Primeiro acesso: a senha inicial não entra, só cria a definitiva.
+  await call('auth.logout');
+  await page.reload();
+  await page.getByLabel('Usuário').fill('Isadora.Lima');
+  await page.getByLabel('Senha', { exact: true }).fill(initial);
+  await page.getByRole('button', { name: /entrar/i }).click();
+  await page.getByRole('heading', { name: 'Crie a sua senha' }).waitFor();
+  assert.equal(await call('auth.getSession'), null);
+  await shot('real-nova-senha');
+  await page.getByLabel('Nova senha', { exact: true }).fill(demo.password);
+  await page.getByLabel('Repita a nova senha').fill(demo.password);
+  await page.keyboard.press('Enter');
+  const own = await walkTour('Esta é a sua equipe');
+  assert.ok(!own.includes('Marque o ponto aqui'));
+  await page.evaluate(() => (location.hash = '#/'));
+  await page.getByRole('row', { name: /Lívia/ }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Meu ponto|Histórico/ }).count(), 0);
+  await assert.rejects(call('clock.punch', { eventType: 'clock_in' }), /não bate ponto/);
+  await shot('real-gestora-sem-ponto');
+  const report = join(temp, 'relatorio-equipe.pdf');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, report);
+  await page.evaluate((r) => {
+    location.hash = `#/equipe/cartoes?ref=${r}`;
+  }, reference);
+  await page.getByRole('button', { name: 'Relatório em PDF' }).click();
+  await until('relatório salvo', async () => statSync(report).size > 10_000);
+  if (shots) copyFileSync(report, join(shots, 'relatorio-equipe.pdf'));
+  await switchTo('isadora.lima');
+  step('gestora sem ponto criou a senha no primeiro acesso, viu a equipe e salvou o relatório');
+
+  await switchTo('gestor');
   await assert.rejects(
     call('management.card', { scope: 'team', userId: marina.id, reference }),
     /VALIDATION/,
   );
-  await switchTo(demo.email);
+  await switchTo(demo.username);
   const answered = (await day()).adjustments.find((a) => a.reason === reason);
   assert.equal(answered.status, 'approved');
   assert.match(answered.reviewedBy, /Renato/);
@@ -450,7 +499,7 @@ try {
   for (const name of readdirSync(join(data, 'backups')))
     if (name.endsWith('.db')) rmSync(join(data, 'backups', name));
   const people = readdirSync(join(data, 'backups', 'pessoas'));
-  assert.equal(people.length, 3, 'uma pasta para cada pessoa que usou o computador');
+  assert.equal(people.length, 4, 'uma pasta para cada pessoa que usou o computador');
   for (const person of people)
     for (const name of readdirSync(join(data, 'backups', 'pessoas', person)))
       assert.doesNotMatch(
@@ -459,14 +508,14 @@ try {
       );
   mode = 'on';
   await launch();
-  await signIn(demo.email);
+  await signIn(demo.username);
   await until(
     'pedido recuperado e enviado',
     async () => (await call('sync.syncNow')).pendingCount === 0,
   );
   assert.equal((await call('sync.getState')).problemCount, 0);
   assert.ok((await day()).adjustments.some((a) => a.reason === lost));
-  await switchTo('rh@meuponto.test');
+  await switchTo('rh');
   const inbox = await call('management.adjustments', { scope: 'hr', list: 'pending' });
   assert.ok(JSON.stringify(inbox).includes(lost), 'o servidor recebeu o que só existia na cópia');
   step('banco local perdido: a cópia pessoal devolveu o pedido e ele chegou ao servidor');

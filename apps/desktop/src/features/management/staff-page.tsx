@@ -24,7 +24,9 @@ export function StaffPage() {
   const [editing, setEditing] = useState<Member>();
   const people = data?.people ?? [];
   const visible = people.filter((p) => matches(p, search));
-  const orphans = people.filter((p) => p.status === 'active' && !p.managerId && !p.self).length;
+  const orphans = people.filter(
+    (p) => p.tracksTime && p.status === 'active' && !p.managerId && !p.self,
+  ).length;
 
   return (
     <>
@@ -95,7 +97,7 @@ function Row(props: { person: Member; manager: Member | undefined; onEdit: () =>
       </td>
       <td className="py-3 pr-3">
         <span className="flex flex-wrap gap-1.5">
-          <Badge tone="neutral">Colaborador</Badge>
+          <Badge tone="neutral">{person.tracksTime ? 'Colaborador' : 'Não bate ponto'}</Badge>
           {person.roles.map((role) => (
             <Badge key={role} tone={role === 'hr' ? 'success' : 'primary'}>
               {ROLE_LABELS[role]}
@@ -105,12 +107,18 @@ function Row(props: { person: Member; manager: Member | undefined; onEdit: () =>
         </span>
       </td>
       <td className="truncate py-3 pr-3">
-        {manager ? firstAndLast(manager.name) : <span className="text-muted">Sem gestor</span>}
+        {manager ? (
+          firstAndLast(manager.name)
+        ) : (
+          <span className="text-muted">{person.tracksTime ? 'Sem gestor' : '-'}</span>
+        )}
       </td>
       <td className="tabular py-3 pr-3">
-        {person.schedule?.replace('-', ' às ') ?? (
-          <span className="text-danger-ink">Não definida</span>
-        )}
+        {!person.tracksTime
+          ? '-'
+          : (person.schedule?.replace('-', ' às ') ?? (
+              <span className="text-danger-ink">Não definida</span>
+            ))}
       </td>
       <td className="py-3 pr-3 text-right">
         {person.self ? (
@@ -196,26 +204,30 @@ function AccessDialog(props: {
           onChange={toggle('hr')}
         />
       </div>
-      <Field label="Responde a" hint="Quem decide os pedidos desta pessoa, além do RH.">
-        {(field) => (
-          <Select
-            {...field}
-            value={managerId}
-            disabled={busy}
-            onChange={(event) => setManagerId(event.target.value)}
-          >
-            <option value="">Sem gestor</option>
-            {managers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      {person.tracksTime && (
+        <Field label="Responde a" hint="Quem decide os pedidos desta pessoa, além do RH.">
+          {(field) => (
+            <Select
+              {...field}
+              value={managerId}
+              disabled={busy}
+              onChange={(event) => setManagerId(event.target.value)}
+            >
+              <option value="">Sem gestor</option>
+              {managers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
       <p className="text-xs text-muted">
-        Todos continuam colaboradores e marcam o próprio ponto. A mudança aparece no aplicativo da
-        pessoa na próxima sincronização.
+        {person.tracksTime
+          ? 'Com qualquer papel, a pessoa continua marcando o próprio ponto.'
+          : 'Esta conta só gerencia: não bate ponto nem assina cartão.'}{' '}
+        A mudança aparece no aplicativo da pessoa na próxima sincronização.
       </p>
     </ConfirmDialog>
   );

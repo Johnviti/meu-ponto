@@ -21,8 +21,8 @@ export const loginThrottlers = ({
       ttl: 60_000,
       limit: loginLimit.perAccount,
       getTracker: (req) => {
-        const email: unknown = (req.body as { email?: unknown } | undefined)?.email;
-        return `${ip(req)}|${typeof email === 'string' ? email.trim().toLowerCase().slice(0, 320) : ''}`;
+        const username: unknown = (req.body as { username?: unknown } | undefined)?.username;
+        return `${ip(req)}|${typeof username === 'string' ? username.trim().toLowerCase().slice(0, 320) : ''}`;
       },
     },
     { name: 'ip', ttl: 60_000, limit: loginLimit.perIp, getTracker: ip },

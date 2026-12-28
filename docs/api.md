@@ -19,12 +19,12 @@ Sem `DATABASE_URL`, os dados ficam em `apps/api/.pglite` (PostgreSQL embutido). 
 
 **Equipe de demonstração** (dados fictícios), todos com a senha `demo-ponto-2026`:
 
-| E-mail                                      | Papéis       | Responde a |
-| ------------------------------------------- | ------------ | ---------- |
-| `demo@meuponto.test`                        | colaboradora | gestor     |
-| `gestor@meuponto.test`                      | gestor       | RH         |
-| `rh@meuponto.test`                          | gestora e RH | ninguém    |
-| `caio@meuponto.test`, `livia@meuponto.test` | colaborador  | gestor     |
+| Usuário         | Papéis       | Responde a |
+| --------------- | ------------ | ---------- |
+| `demo`          | colaboradora | gestor     |
+| `gestor`        | gestor       | RH         |
+| `rh`            | gestora e RH | ninguém    |
+| `caio`, `livia` | colaborador  | gestor     |
 
 O `seed:demo` pode ser
 repetido: completa os dias úteis sem marcação até ontem e não altera o que já existe. Como a senha é pública, só roda no
@@ -44,7 +44,6 @@ Lidas do ambiente ou do `.env` da raiz (o ambiente tem prioridade).
 | `DEVICE_POLICY`     | `warn`             | `block` recusa o login em um segundo computador                                                                |
 | `TRUST_PROXY`       | `0`                | Quantos proxies há na frente da API. Ver [Rede](#rede)                                                         |
 | `MEUPONTO_DATA_DIR` | `apps/api/.pglite` | Outra pasta para o PGlite                                                                                      |
-| `MEUPONTO_PASSWORD` |                    | Senha para `user:create` e `user:set-password` sem terminal interativo                                         |
 
 A pasta `database/remote/migrations` precisa ir
 junto com `apps/api/dist`, na mesma estrutura do repositório.
@@ -73,6 +72,7 @@ Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os
 | `GET /health`            | `{ "status": "ok" }` se o processo está de pé; não consulta o banco           |
 | `GET /health/database`   | O mesmo, consultando o banco; 503 se ele não responder                        |
 | `POST /auth/login`       | `loginRequestSchema` → `loginResponseSchema`                                  |
+| `POST /auth/password`    | `passwordChangeSchema` → `loginResponseSchema`: troca a senha e já entra      |
 | `POST /auth/refresh`     | `refreshRequestSchema` → `tokensSchema`                                       |
 | `POST /auth/logout`      | `{ refreshToken }` → 204, mesmo com token desconhecido                        |
 | `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                          |
@@ -102,6 +102,7 @@ embutido; por isso a tela do RH só se atualiza sozinha a cada 5 minutos.
 | 400    | `VALIDATION`, `BAD_REQUEST`, `INVALID_CURSOR`             | Corrigir a requisição                  |
 | 401    | `INVALID_CREDENTIALS`, `UNAUTHENTICATED`, `INVALID_TOKEN` | Renovar o token ou entrar de novo      |
 | 403    | `USER_INACTIVE`, `DEVICE_BLOCKED`, `DEVICE_NOT_ALLOWED`   | Procurar o administrador               |
+| 403    | `PASSWORD_CHANGE_REQUIRED`                                | Criar a senha em `/auth/password`      |
 | 403    | `FORBIDDEN`, `OWN_RECORD`                                 | Falta o papel, ou é o próprio registro |
 | 404    | `NOT_FOUND`                                               | Não existe ou é de outra equipe        |
 | 409    | `NOT_POSSIBLE`                                            | Mostrar a mensagem e recarregar        |
@@ -114,7 +115,10 @@ lote com vários textos perto do máximo de 500 KB passaria do limite; nesse cas
 
 ## Sessão e dispositivos
 
-- Senhas com scrypt. O login leva o mesmo tempo quando o e-mail não existe. Limite por minuto: 5 tentativas por
+- A entrada é por usuário (`nome.sobrenome`: letras sem acento, números, ponto, hífen e sublinhado).
+- A CLI gera uma **senha inicial** para cada conta e a mostra uma vez só. Ela não abre sessão: serve apenas para a pessoa
+  criar a própria senha no primeiro acesso. A senha também assina o cartão, então ninguém mais deve conhecê-la.
+- Senhas com scrypt. O login leva o mesmo tempo quando o usuário não existe. Limite por minuto: 5 tentativas por
   conta e IP, 30 por IP. O contador fica na memória do processo.
 - Token de acesso de 15 minutos, ligado à sessão (a família do token de renovação). Sessão, usuário e dispositivo são
   conferidos no banco a cada chamada: sair, trocar a senha, desativar ou bloquear vale na hora. Entrar de novo no mesmo
@@ -153,25 +157,28 @@ pnpm --filter @meuponto/api admin help
 ```
 
 Usa o `dist` (rode o build antes) e o mesmo `.env` da API. Com PGlite, a API precisa estar parada; com PostgreSQL, as duas
-podem rodar juntas. Senhas são pedidas no terminal, nunca por argumento.
+podem rodar juntas. As senhas iniciais são geradas pelo comando; `user:reset-password` gera outra e encerra as sessões.
 
 Implantação típica:
 
 ```bash
 admin company:set --name "Empresa" --document "CNPJ" --address "Endereço" --closing-day 15
-admin user:create --name "Nome" --email nome@empresa.com --registration 001 --admission 2024-02-01 \
+admin user:create --name "Nome" --username nome.sobrenome --registration 001 --admission 2024-02-01 \
   --tracking-start 2027-01-16 --opening-bank=07:34
-admin schedule:set --email nome@empresa.com --from 2024-02-01 --start 08:00 --end 17:00
+admin schedule:set --username nome.sobrenome --from 2024-02-01 --start 08:00 --end 17:00
 admin holiday:add 2027-01-01 "Confraternização Universal"
-admin leave:add --email nome@empresa.com --from 2027-02-01 --to 2027-02-15 --label "Férias"
+admin leave:add --username nome.sobrenome --from 2027-02-01 --to 2027-02-15 --label "Férias"
 ```
+
+Quem só gerencia, sem controle de jornada, é criado com `--no-clock`: não marca ponto, não assina cartão, não aparece nas
+listas de ponto e vê só as visões dos papéis que tiver. `user:set-clock` muda isso depois, desde que não haja registros.
 
 Papéis e equipes (depois do primeiro RH, dá para fazer pelo aplicativo, em RH > Acessos):
 
 ```bash
-admin user:set-roles --email rh@empresa.com --roles hr            # hr, manager, os dois ou none
-admin user:set-roles --email gestor@empresa.com --roles manager
-admin user:set-manager --email nome@empresa.com --manager gestor@empresa.com   # ou none
+admin user:set-roles --username rh.sobrenome --roles hr            # hr, manager, os dois ou none
+admin user:set-roles --username gestor.sobrenome --roles manager
+admin user:set-manager --username nome.sobrenome --manager gestor.sobrenome   # ou none
 ```
 
 O fechamento pode ser feito pelo RH no aplicativo (Solicitações, Conferência e Cartões) ou pela CLI:

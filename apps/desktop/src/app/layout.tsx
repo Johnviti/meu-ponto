@@ -11,7 +11,7 @@ import { useNow } from '@/hooks/use-now';
 import { useSession } from '@/hooks/use-session';
 import { useSyncState } from '@/hooks/use-sync-state';
 import { formatLongDate, greeting } from '@/lib/dates';
-import { pageAt } from '@/lib/views';
+import { pageAt, viewsFor } from '@/lib/views';
 import { ErrorBoundary } from './error-boundary';
 import { Sidebar } from './sidebar';
 import { Heading, Topbar } from './topbar';
@@ -34,7 +34,8 @@ export function Layout() {
   const [reauth, setReauth] = useState(false);
   const { pathname } = useLocation();
   const scroller = useRef<HTMLElement>(null);
-  const { to, title, subtitle } = pageAt(pathname);
+  const { to, title, subtitle } = pageAt(pathname, viewsFor(session));
+  const { tracksTime } = session;
 
   useEffect(() => {
     document.title = `${title} - Meu Ponto`;
@@ -44,9 +45,9 @@ export function Layout() {
   return (
     <TourProvider online={sync?.online ?? false}>
       <div className="flex h-full print:block">
-        <Sidebar user={session.user} roles={session.roles} />
+        <Sidebar session={session} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar sync={sync}>
+          <Topbar sync={sync} tracksTime={tracksTime}>
             {to === '/' ? <Greeting /> : <Heading title={title} subtitle={subtitle} />}
           </Topbar>
           <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
@@ -55,6 +56,7 @@ export function Layout() {
                 <UnsentBanner
                   sync={sync}
                   needsReauth={session.needsReauth}
+                  tracksTime={tracksTime}
                   onReauth={() => setReauth(true)}
                 />
               )}
@@ -68,11 +70,20 @@ export function Layout() {
                     </Button>
                   }
                 >
-                  <strong>Entre novamente para sincronizar.</strong> Você pode continuar marcando o
-                  ponto: tudo fica salvo neste computador.
+                  {tracksTime ? (
+                    <>
+                      <strong>Entre novamente para sincronizar.</strong> Você pode continuar
+                      marcando o ponto: tudo fica salvo neste computador.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Sua sessão venceu.</strong> Entre novamente para acompanhar as
+                      pessoas.
+                    </>
+                  )}
                 </Alert>
               )}
-              {session.deviceStatus === 'secondary' && (
+              {tracksTime && session.deviceStatus === 'secondary' && (
                 <Alert tone="primary">
                   Este não é o seu computador principal. As marcações feitas aqui valem normalmente,
                   mas evite marcar o mesmo horário nos dois.

@@ -11,11 +11,12 @@ import { plural } from '@/lib/format';
 interface UnsentBannerProps {
   sync: SyncState;
   needsReauth: boolean;
+  tracksTime: boolean;
   onReauth: () => void;
 }
 
 /** Enquanto há algo só neste computador e nada está sendo enviado, o aviso ocupa o topo de todas as telas. */
-export function UnsentBanner({ sync, needsReauth, onReauth }: UnsentBannerProps) {
+export function UnsentBanner({ sync, needsReauth, tracksTime, onReauth }: UnsentBannerProps) {
   const { online, internet, pendingCount } = sync;
   const toast = useToast();
   const { busy, run } = useAction();
@@ -35,8 +36,9 @@ export function UnsentBanner({ sync, needsReauth, onReauth }: UnsentBannerProps)
     return (
       <Alert tone="warning" live>
         <strong>{internet ? 'O servidor não está respondendo.' : 'Você está sem internet.'}</strong>{' '}
-        Pode marcar o ponto normalmente: fica salvo neste computador e será enviado quando a conexão
-        voltar.
+        {tracksTime
+          ? 'Pode marcar o ponto normalmente: fica salvo neste computador e será enviado quando a conexão voltar.'
+          : 'Os dados das pessoas vêm do servidor e aparecem de novo quando a conexão voltar.'}
       </Alert>
     );
   }
@@ -49,7 +51,7 @@ export function UnsentBanner({ sync, needsReauth, onReauth }: UnsentBannerProps)
       , com cópia de segurança.
     </>
   );
-  const details = (
+  const details = tracksTime && (
     <Link to="/sincronizacao" className={buttonVariants({ variant: 'onDanger', size: 'lg' })}>
       Ver o que falta
     </Link>
@@ -100,8 +102,9 @@ export function UnsentBanner({ sync, needsReauth, onReauth }: UnsentBannerProps)
     >
       {saved}{' '}
       {internet
-        ? 'O envio recomeça sozinho quando ele voltar. Não é preciso marcar de novo.'
-        : 'Conecte-se à internet para sincronizar. Não é preciso marcar de novo.'}
+        ? 'O envio recomeça sozinho quando ele voltar.'
+        : 'Conecte-se à internet para sincronizar.'}
+      {tracksTime && ' Não é preciso marcar de novo.'}
     </Banner>
   );
 }

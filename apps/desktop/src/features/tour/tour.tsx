@@ -3,10 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { DeskIllustration } from '@/components/desk-illustration';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import type { ViewKey } from '@/lib/views';
 import { place, spotlight, type Box } from './place';
 import { Practice } from './practice';
-import { nextStep, TOURS, type TourStep } from './steps';
+import { nextStep, type TourStep } from './steps';
 
 /** Quanto esperar a tela carregar antes de mostrar o passo sem destaque. */
 const PATIENCE_MS = 1500;
@@ -19,8 +18,7 @@ const targetOf = (step: TourStep) => byName(step.target) ?? byName(step.otherwis
  * Tour por cima da tela de verdade. O <dialog> modal deixa o aplicativo inerte: durante o tour não
  * há como marcar ponto nem decidir nada sem querer. Só os passos de clique repassam o clique.
  */
-export function Tour({ view, onClose }: { view: ViewKey; onClose: () => void }) {
-  const steps = TOURS[view];
+export function Tour({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
   const [index, setIndex] = useState(0);
   const step = steps[index]!;
   const last = index === steps.length - 1;

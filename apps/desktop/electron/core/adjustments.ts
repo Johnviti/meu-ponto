@@ -58,7 +58,7 @@ export class AdjustmentService {
 
   create(raw: NewAdjustment): AdjustmentRequest {
     const input = newAdjustmentSchema.parse(raw);
-    const ctx = this.reports.context();
+    const ctx = this.reports.ownContext();
     const target = 'timeEntryId' in input ? this.store.entry(ctx.userId, input.timeEntryId) : null;
     if ('timeEntryId' in input && !target) throw invalid('Marcação não encontrada.');
     const workDate = target ? target.workDate : (input as { workDate: string }).workDate;

@@ -31,6 +31,8 @@ export type ErrorCode =
   | 'REAUTH'
   /** O papel foi retirado. */
   | 'FORBIDDEN'
+  /** Ainda com a senha inicial: precisa criar a própria antes de entrar. */
+  | 'PASSWORD_CHANGE'
   | 'INVALID_ACTION'
   | 'VALIDATION'
   | 'REPORT_CHANGED'
@@ -52,8 +54,10 @@ export interface Session {
   deviceStatus: 'primary' | 'secondary';
   /** Servidor recusou o token: continua marcando ponto, mas precisa entrar de novo para sincronizar. */
   needsReauth: boolean;
-  /** Além de colaborador, que todos são. Só decide o que aparece: o servidor confere cada chamada. */
+  /** Só decide o que aparece: o servidor confere cada chamada. */
   roles: Role[];
+  /** false: conta só de gestão. Não há ponto, histórico nem cartão próprios. */
+  tracksTime: boolean;
 }
 
 export interface SyncState {
@@ -173,7 +177,13 @@ export type NewAdjustment =
 export interface MeuPontoApi {
   auth: {
     getSession(): Promise<Result<Session | null>>;
-    login(input: { email: string; password: string }): Promise<Result<Session>>;
+    login(input: { username: string; password: string }): Promise<Result<Session>>;
+    /** Cria a senha definitiva a partir da atual e já entra. */
+    changePassword(input: {
+      username: string;
+      password: string;
+      newPassword: string;
+    }): Promise<Result<Session>>;
     /** Não apaga marcações locais; pendências ficam na fila até o próximo login do mesmo usuário. */
     logout(): Promise<Result<null>>;
   };
@@ -216,6 +226,11 @@ export interface MeuPontoApi {
     exportCardPdf(input: {
       scope: ManagementScope;
       userId: string;
+      reference: string;
+    }): Promise<Result<{ path: string }>>;
+    /** Resumo de todos no período e, em seguida, o cartão de cada um. */
+    exportTeamPdf(input: {
+      scope: ManagementScope;
       reference: string;
     }): Promise<Result<{ path: string }>>;
     adjustments(input: {

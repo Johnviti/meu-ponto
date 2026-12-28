@@ -18,6 +18,7 @@ import { useSettings } from './use-settings';
 const REMINDER_OPTIONS = [0, 5, 10, 15, 30];
 
 export function SettingsPage() {
+  const { tracksTime } = useSession().session;
   const { query, busy, error, update } = useSettings();
   const settings = query.data;
 
@@ -53,35 +54,43 @@ export function SettingsPage() {
             />
             <Switch
               label="Continuar na bandeja ao fechar"
-              hint="Fechar a janela mantém os lembretes e a sincronização funcionando."
+              hint={
+                tracksTime
+                  ? 'Fechar a janela mantém os lembretes e a sincronização funcionando.'
+                  : 'Fechar a janela deixa o aplicativo pronto para abrir na hora.'
+              }
               checked={settings.closeToTray}
               disabled={busy}
               onChange={(closeToTray) => void update({ closeToTray })}
             />
-            <Switch
-              label="Notificações"
-              hint="Lembretes de marcação e de cartão para assinar."
-              checked={settings.notificationsEnabled}
-              disabled={busy}
-              onChange={(notificationsEnabled) => void update({ notificationsEnabled })}
-            />
-          </div>
-          <Field label="Antecedência dos lembretes" className="mt-3 max-w-56">
-            {(props) => (
-              <Select
-                {...props}
-                value={settings.reminderMinutes}
-                disabled={busy || !settings.notificationsEnabled}
-                onChange={(event) => void update({ reminderMinutes: Number(event.target.value) })}
-              >
-                {reminders.map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {minutes === 0 ? 'Na hora prevista' : `${minutes} minutos antes`}
-                  </option>
-                ))}
-              </Select>
+            {tracksTime && (
+              <Switch
+                label="Notificações"
+                hint="Lembretes de marcação e de cartão para assinar."
+                checked={settings.notificationsEnabled}
+                disabled={busy}
+                onChange={(notificationsEnabled) => void update({ notificationsEnabled })}
+              />
             )}
-          </Field>
+          </div>
+          {tracksTime && (
+            <Field label="Antecedência dos lembretes" className="mt-3 max-w-56">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={settings.reminderMinutes}
+                  disabled={busy || !settings.notificationsEnabled}
+                  onChange={(event) => void update({ reminderMinutes: Number(event.target.value) })}
+                >
+                  {reminders.map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {minutes === 0 ? 'Na hora prevista' : `${minutes} minutos antes`}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
         </Card>
         <TourCard />
       </div>
@@ -94,7 +103,7 @@ const loadVersion = () => window.meuPonto.app.getVersion();
 
 function AccountCard() {
   const { session, setSession } = useSession();
-  const { user } = session;
+  const { user, tracksTime } = session;
   const version = useQuery(loadVersion);
   const unsent = useSyncState()?.pendingCount ?? 0;
   const { busy, error, run, clearError } = useAction();
@@ -114,8 +123,8 @@ function AccountCard() {
       <CardTitle>Conta</CardTitle>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         {[
-          ['Colaborador', user.name],
-          ['E-mail', user.email],
+          ['Nome', user.name],
+          ['Usuário', user.username],
           ['Matrícula', user.registration],
           ['Cargo', user.jobTitle],
           ['Setor', user.department],
@@ -146,10 +155,12 @@ function AccountCard() {
           onClose={close}
           onConfirm={() => void logout()}
         >
-          <p>
-            Suas marcações continuam neste computador. O que ainda não foi enviado será sincronizado
-            quando você entrar de novo.
-          </p>
+          {tracksTime && (
+            <p>
+              Suas marcações continuam neste computador. O que ainda não foi enviado será
+              sincronizado quando você entrar de novo.
+            </p>
+          )}
           <p className="text-muted">Para entrar novamente é preciso ter internet.</p>
         </ConfirmDialog>
       )}
@@ -162,7 +173,11 @@ function AccountCard() {
           onClose={close}
           onConfirm={() => void run(() => window.meuPonto.app.quit())}
         >
-          <p>Os lembretes e a sincronização param até você abrir o Meu Ponto novamente.</p>
+          <p>
+            {tracksTime
+              ? 'Os lembretes e a sincronização param até você abrir o Meu Ponto novamente.'
+              : 'Ele sai também da bandeja, até você abrir o Meu Ponto novamente.'}
+          </p>
           {unsent > 0 && (
             <Alert tone="warning">
               {plural(

@@ -43,8 +43,8 @@ import { createMockManagement } from './mock-management';
  * Processo principal de mentira, em memória e com pessoas fictícias, para ver as telas no navegador.
  * Só entra em desenvolvimento. Cenários por endereço, separados por vírgula:
  *   ?cenario=login,offline,reauth,secundario,semservidor,desatualizado,conflito,mudou,encerrado,novo,duplicada
- *   e, para as outras visões: gestor,rh (juntos ou separados) e semequipe
- * A senha "errada" é recusada; qualquer outra é aceita.
+ *   e, para as outras visões: gestor,rh (juntos ou separados) e semequipe; com semponto, só gerencia
+ * A senha "errada" é recusada, "inicial" pede uma nova e qualquer outra é aceita.
  */
 
 const TIMEZONE = 'America/Sao_Paulo';
@@ -124,6 +124,7 @@ function buildConfig(today: string, roles: Role[]): RemoteConfig {
   const year = current.end.slice(0, 4);
   return {
     roles,
+    tracksTime: true,
     company: {
       name: 'Aurora Serviços Digitais Ltda (fictícia)',
       document: '00.000.000/0001-00',
@@ -133,7 +134,7 @@ function buildConfig(today: string, roles: Role[]): RemoteConfig {
     user: {
       id: USER_ID,
       name: 'Marina Azevedo Prado',
-      email: 'marina.prado@example.com',
+      username: 'marina.prado',
       registration: '000123',
       jobTitle: 'Analista de Sistemas',
       department: 'Tecnologia',
@@ -285,7 +286,7 @@ export function createMockApi(): MeuPontoApi {
   const roles: Role[] = [];
   if (flags.has('gestor')) roles.push('manager');
   if (flags.has('rh')) roles.push('hr');
-  const config = buildConfig(startedOn, roles);
+  const config = { ...buildConfig(startedOn, roles), tracksTime: !flags.has('semponto') };
   const { entries, adjustments } = seed(config, startedOn, flags.has('duplicada'));
   const signatures: ReportSignature[] = [];
   const syncStatus: Record<string, SyncStatus> = {};
@@ -298,6 +299,7 @@ export function createMockApi(): MeuPontoApi {
   const signedIn: Session = {
     user: config.user,
     roles,
+    tracksTime: config.tracksTime,
     deviceStatus: flags.has('secundario') ? 'secondary' : 'primary',
     needsReauth: flags.has('reauth'),
   };
@@ -569,7 +571,14 @@ export function createMockApi(): MeuPontoApi {
         await wait(50);
         return ok(session);
       },
-      login: async ({ email, password }) => {
+      changePassword: async ({ username }) => {
+        await wait(500);
+        session = { ...signedIn, needsReauth: false, user: { ...config.user, username } };
+        return ok(session);
+      },
+      login: async ({ username, password }) => {
+        if (password === 'inicial')
+          return fail('PASSWORD_CHANGE', 'Crie a sua senha para continuar.');
         await wait(500);
         if (flags.has('offline'))
           return fail(
@@ -577,8 +586,8 @@ export function createMockApi(): MeuPontoApi {
             'Sem conexão com o servidor. Verifique a internet e tente de novo.',
           );
         if (password === 'errada')
-          return fail('INVALID_CREDENTIALS', 'E-mail ou senha incorretos.');
-        session = { ...signedIn, needsReauth: false, user: { ...config.user, email } };
+          return fail('INVALID_CREDENTIALS', 'Usuário ou senha incorretos.');
+        session = { ...signedIn, needsReauth: false, user: { ...config.user, username } };
         void flush();
         return ok(session);
       },

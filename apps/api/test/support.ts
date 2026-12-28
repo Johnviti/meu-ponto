@@ -44,24 +44,24 @@ export async function startApi(overrides: Partial<AppConfig> = {}) {
   await app.init();
   const http = () => request(app.getHttpServer());
 
-  const login = (email: string, deviceId: string, password = PASSWORD) =>
+  const login = (username: string, deviceId: string, password = PASSWORD) =>
     http()
       .post('/auth/login')
       .send({
-        email,
+        username,
         password,
         device: { id: deviceId, name: 'PC', platform: 'win32', appVersion: '1' },
       });
 
   async function newUser(trackingStartDate = '2026-10-16') {
     const id = randomUUID();
-    const email = `${id}@meuponto.test`;
+    const username = `${id}`;
     await createUser(
       db,
       {
         id,
         name: 'Pessoa Teste',
-        email,
+        username,
         registration: '1',
         jobTitle: '',
         department: '',
@@ -70,6 +70,7 @@ export async function startApi(overrides: Partial<AppConfig> = {}) {
         openingBankMinutes: 0,
       },
       PASSWORD,
+      { temporary: false },
     );
     await addSchedule(db, id, {
       code: '01',
@@ -83,14 +84,14 @@ export async function startApi(overrides: Partial<AppConfig> = {}) {
       tolerancePerPunchMinutes: 5,
       toleranceDailyMinutes: 10,
     });
-    return { id, email };
+    return { id, username };
   }
 
   /** Usuário logado em um computador, com atalhos para sincronizar. */
-  async function session(user?: { id: string; email: string }) {
+  async function session(user?: { id: string; username: string }) {
     const owner = user ?? (await newUser());
     const deviceId = randomUUID();
-    const tokens = (await login(owner.email, deviceId).expect(200)).body as LoginResponse;
+    const tokens = (await login(owner.username, deviceId).expect(200)).body as LoginResponse;
     const bearer = `Bearer ${tokens.accessToken}`;
     return {
       ...owner,

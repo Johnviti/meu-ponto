@@ -1,20 +1,21 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Clock } from 'lucide-react';
-import type { Role, UserProfile } from '@meuponto/shared';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { usePending } from '@/hooks/use-pending';
 import { cn } from '@/lib/cn';
 import { firstAndLast, initials, plural } from '@/lib/format';
-import { pageAt, viewAt, VIEWS } from '@/lib/views';
+import type { Session } from '@/lib/api';
+import { pageAt, settingsPath, viewAt, viewsFor } from '@/lib/views';
 
 /** Estreita (ícone sobre o nome) em janelas pequenas; com os nomes ao lado quando há espaço. */
-export function Sidebar({ user, roles }: { user: UserProfile; roles: Role[] }) {
+export function Sidebar({ session }: { session: Session }) {
+  const { user } = session;
   const { pathname } = useLocation();
   const toSign = useDashboard().data?.reportsToSign.length ?? 0;
   const { count } = usePending();
-  const view = viewAt(pathname);
-  const page = pageAt(pathname);
-  const views = VIEWS.filter((v) => !v.role || roles.includes(v.role));
+  const views = viewsFor(session);
+  const view = viewAt(pathname, views);
+  const page = pageAt(pathname, views);
   /** O que espera por alguém em cada página do menu. */
   const badges: Record<string, [count: number, meaning: string]> = {
     '/cartoes': [toSign, 'para assinar'],
@@ -93,7 +94,7 @@ export function Sidebar({ user, roles }: { user: UserProfile; roles: Role[] }) {
         })}
       </nav>
       <Link
-        to="/preferencias"
+        to={settingsPath(view)}
         title={user.name}
         className="flex flex-col items-center gap-1.5 rounded-[14px] p-2 text-center hover:bg-canvas min-[1160px]:flex-row min-[1160px]:gap-3 min-[1160px]:text-left"
       >

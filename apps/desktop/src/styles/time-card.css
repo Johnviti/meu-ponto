@@ -140,3 +140,26 @@
     font-size: 8.6pt;
   }
 }
+
+/* Relatório da equipe: o resumo e um cartão por pessoa, cada um em página nova. */
+.team-report > * + * {
+  break-before: page;
+}
+.team-summary .person,
+.team-summary .signing {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.team-summary .person {
+  width: 26%;
+}
+.team-summary .total {
+  border-top: 0.5pt solid #999;
+  font-weight: 700;
+}
+.team-summary .open {
+  margin-bottom: 4pt;
+  padding: 3pt 5pt;
+  border: 1pt solid #000;
+  font-weight: 700;
+}

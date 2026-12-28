@@ -65,8 +65,9 @@ nunca é substituído. Relógio suspeito só gera `clockSuspect` e `clockNote`.
 
 ## Papéis e visões
 
-Todos são colaboradores e marcam o próprio ponto. Os papéis `manager` (gestor) e `hr` (RH) se somam a isso, e uma pessoa
-pode ter os dois. O menu mostra só as visões que ela tem:
+Quase todos são colaboradores e marcam o próprio ponto. Os papéis `manager` (gestor) e `hr` (RH) se somam a isso, e uma
+pessoa pode ter os dois. Quem só gerencia pode ter uma conta sem ponto (`users.tracks_time = false`): vê apenas as visões
+dos seus papéis e não aparece nas listas de ponto. O menu mostra só as visões que ela tem:
 
 | Visão        | Quem            | O que faz                                                                                          |
 | ------------ | --------------- | -------------------------------------------------------------------------------------------------- |
@@ -83,7 +84,8 @@ pode ter os dois. O menu mostra só as visões que ela tem:
   chega à pessoa com o nome de quem decidiu e fica em `audit_logs` com `actor_id`.
 - Não dá para tirar o papel de gestor de quem ainda tem equipe, nem para duas pessoas serem gestoras uma da outra.
 - As visões de gestor e RH **precisam de internet** e nada delas é gravado no computador, que pode ser compartilhado.
-  Só sai um arquivo se a pessoa salvar um PDF.
+  Só sai um arquivo se a pessoa salvar um PDF: o cartão de alguém, ou o relatório do período com o resumo da equipe e o
+  cartão de cada um.
 - Quem está sem internet aparece com a última situação sincronizada.
 
 ## Cartão mensal e assinatura
