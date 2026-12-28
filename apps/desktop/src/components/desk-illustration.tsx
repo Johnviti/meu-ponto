@@ -2,6 +2,12 @@
 export function DeskIllustration({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 340 220" className={className} aria-hidden>
+      <defs>
+        <pattern id="xadrez" width="7" height="7" patternUnits="userSpaceOnUse">
+          <path d="M0 0h3.5v7H0zM0 0h7v3.5H0z" fill="#e0637f" opacity="0.5" />
+          <path d="M0 0h3.5v3.5H0z" fill="#e0637f" opacity="0.6" />
+        </pattern>
+      </defs>
       <circle cx="196" cy="112" r="96" fill="#dcd8fa" />
       {/* relógio de parede */}
       <circle cx="74" cy="52" r="25" fill="#fff" />
@@ -18,34 +24,98 @@ export function DeskIllustration({ className }: { className?: string }) {
       <rect x="276" y="40" width="38" height="48" rx="5" fill="#fff" />
       <path d="M283 78l9-13 7 8 5-6 6 11z" fill="#b9c6ff" />
       <circle cx="303" cy="54" r="4" fill="#f0b429" />
-      {/* pessoa */}
-      <path d="M134 196c0-44 20-66 60-66s60 22 60 66z" fill="#3366ff" />
-      <path d="M178 118h32v18c0 9-7 15-16 15s-16-6-16-15z" fill="#c98a63" />
+      {/* pessoa: cabelo de trás, corpo, blusa, rosto, cabelo da frente, óculos */}
       <path
-        d="M176 132c4 13 11 19 18 19s14-6 18-19l9 4c-3 17-14 28-27 28s-24-11-27-28z"
-        fill="#2450db"
+        d="M197 36c-28-1-43 18-43 46 0 27-2 44-10 62 14 8 32 10 50 10 20 0 40-1 52-9-8-18-9-36-9-61 0-28-13-47-40-48z"
+        fill="#571a14"
       />
-      <ellipse cx="194" cy="92" rx="27" ry="32" fill="#dd9f77" />
+      <path d="M137 204c-1-41 10-61 44-67h26c34 6 45 26 44 67z" fill="#eeb48f" />
+      <path d="M182 104h24v28c0 7-5 12-12 12s-12-5-12-12z" fill="#d99a73" />
+      <path d="M153 204c-2-22-1-40 2-57 26 7 52 7 78 0 3 17 4 35 2 57z" fill="#f9bccb" />
+      <path d="M153 204c-2-22-1-40 2-57 26 7 52 7 78 0 3 17 4 35 2 57z" fill="url(#xadrez)" />
+      <path d="M155 149l5-13 10-2-3 18zM233 149l-6-14-10-2 4 19z" fill="#f9bccb" />
+      <path d="M155 149l5-13 10-2-3 18zM233 149l-6-14-10-2 4 19z" fill="url(#xadrez)" />
       <path
-        d="M164 96c-7-34 8-54 33-53 24 1 35 21 28 51-3-13-8-20-13-25-12 8-29 10-41 9-4 5-6 11-7 18z"
-        fill="#231a2e"
-      />
-      <circle cx="166" cy="97" r="6" fill="#dd9f77" />
-      <circle cx="222" cy="97" r="6" fill="#dd9f77" />
-      <path d="M183 94v2M205 94v2" stroke="#231a2e" strokeWidth="4" strokeLinecap="round" />
-      <path
-        d="M187 108c4 4 10 4 14 0"
+        d="M156 149c25 7 51 7 76 0"
         fill="none"
-        stroke="#231a2e"
-        strokeWidth="2.5"
+        stroke="#d9607d"
+        strokeWidth="1.6"
         strokeLinecap="round"
       />
-      {/* notebook */}
-      <rect x="146" y="142" width="96" height="60" rx="7" fill="#12172d" />
-      <rect x="152" y="148" width="84" height="48" rx="3" fill="#2a3152" />
-      <circle cx="194" cy="172" r="12" fill="#2bb58a" />
       <path
-        d="M188 172l4.5 4.5 8-9"
+        d="M169 77c0-20 11-31 25-31s25 11 25 31c0 22-11 37-25 37s-25-15-25-37z"
+        fill="#f4c4a1"
+      />
+      <circle cx="176" cy="95" r="5" fill="#ee8f84" opacity="0.4" />
+      <circle cx="212" cy="95" r="5" fill="#ee8f84" opacity="0.4" />
+      <path
+        d="M175 71c4-3 8-3 13-1M200 70c5-2 9-2 13 1"
+        fill="none"
+        stroke="#571a14"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <rect x="172" y="75" width="19" height="15" rx="5" fill="#fff" opacity="0.35" />
+      <rect x="197" y="75" width="19" height="15" rx="5" fill="#fff" opacity="0.35" />
+      <ellipse cx="182" cy="83" rx="2.9" ry="3.7" fill="#2b1713" />
+      <ellipse cx="206" cy="83" rx="2.9" ry="3.7" fill="#2b1713" />
+      <circle cx="183" cy="81.5" r="1" fill="#fff" />
+      <circle cx="207" cy="81.5" r="1" fill="#fff" />
+      <path
+        d="M177 81c2-3 7-4 10-1M201 80c3-3 8-2 10 1"
+        fill="none"
+        stroke="#2b1713"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M193 87c-1 3-1 5 2 5"
+        fill="none"
+        stroke="#d08d68"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M184 98c7 2 13 2 20 0-1 6-5 9-10 9s-9-3-10-9z"
+        fill="#fff"
+        stroke="#cc4f63"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M204 37c-32-4-50 16-50 46 0 26-3 42-10 58-2 5-5 9-8 12 11 5 24 3 32-3-2-15 0-26 2-40 1-9-1-16-1-26 1-19 14-29 35-40z"
+        fill="#7a2a1e"
+      />
+      <path
+        d="M203 37c21 1 34 18 34 45 0 26 2 43 11 61-8 4-16 5-22 3-6-16-7-32-6-49 1-20-3-41-19-54z"
+        fill="#7a2a1e"
+      />
+      <path
+        d="M180 52c-13 10-17 24-17 42 0 18-3 33-10 47M223 61c6 11 7 21 7 35 0 15 2 26 7 38"
+        fill="none"
+        stroke="#a2412d"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <g fill="none" stroke="#c8963e" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="172" y="75" width="19" height="15" rx="5" />
+        <rect x="197" y="75" width="19" height="15" rx="5" />
+        <path d="M191 80c2-2 4-2 6 0M172 79l-3-1M216 79l3-1" />
+      </g>
+      {/* laço da alça */}
+      <path
+        d="M228 143c-3-7-12-9-14-5s4 8 14 5zM228 143c3-7 12-9 14-5s-4 8-14 5zM227 143l-5 10 5-1 2-8 4 7 4-2-7-7z"
+        fill="#f0899f"
+        stroke="#c94e6c"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* notebook */}
+      <rect x="148" y="160" width="92" height="43" rx="6" fill="#12172d" />
+      <rect x="154" y="166" width="80" height="33" rx="3" fill="#2a3152" />
+      <circle cx="194" cy="182" r="11" fill="#2bb58a" />
+      <path
+        d="M188.5 182l4 4 7.5-8.5"
         fill="none"
         stroke="#fff"
         strokeWidth="3"
