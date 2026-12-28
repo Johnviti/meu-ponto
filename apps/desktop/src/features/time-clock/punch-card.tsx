@@ -68,7 +68,7 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
       aria-label="Marcação de ponto"
       className="relative overflow-hidden rounded-card bg-linear-to-r from-lilac to-[#e6e8fd] p-6"
     >
-      <DeskIllustration className="absolute right-4 bottom-0 h-[152px] min-[1160px]:h-[218px]" />
+      <DeskIllustration className="absolute right-4 bottom-0 h-[152px] w-auto min-[1160px]:h-[218px]" />
       <div className="relative max-w-[66%] min-[1160px]:max-w-[62%]">
         <p className="flex items-center gap-2 text-xs font-bold tracking-wide text-lilac-ink uppercase">
           <Sparkles className="size-4" aria-hidden /> Jornada de hoje

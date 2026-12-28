@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { MeuPontoApi } from '../contract/ipc';
 
 declare global {
