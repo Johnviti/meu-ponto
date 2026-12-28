@@ -33,7 +33,9 @@ Windows não é hospedado: cada um instala no próprio computador.
 3. Ao terminar, abra `https://<serviço>.onrender.com/health/database`. A resposta certa é `{"status":"ok"}`. As tabelas
    são criadas na primeira partida.
 
-Cada envio para `main` que mexa na API publica uma versão nova.
+Cada envio para `main` que mexa na API publica uma versão nova, desde que o Render tenha acesso ao repositório pelo
+aplicativo dele no GitHub (**Configure account**). Com o repositório ligado só pelo endereço público, o Render não é
+avisado: publique em **Manual Deploy > Deploy latest commit**. Publique a API antes de distribuir um instalador novo.
 
 ## 3. Empresa e primeiras pessoas
 
