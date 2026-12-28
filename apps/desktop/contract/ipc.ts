@@ -3,22 +3,30 @@ import type {
   AdjustmentList,
   AdjustmentRequest,
   Cards,
+  CompanyDetails,
+  CompanyInput,
   DaySummary,
   EventType,
+  InitialPassword,
   JourneyState,
   ManagedAdjustments,
   ManagementScope,
   MonthlyReport,
+  NewPerson,
   Overview,
   PendingCount,
   Period,
   PersonCard,
+  ProfileInput,
   ReportSignature,
   Role,
+  ScheduleInput,
+  Setup,
   Staff,
   SuspiciousEntries,
   SyncStatus,
   UserProfile,
+  UserStatus,
 } from '@meuponto/shared';
 
 /** Contrato entre renderer e processo principal, exposto em window.meuPonto pelo preload. */
@@ -248,6 +256,16 @@ export interface MeuPontoApi {
     voidEntry(input: { id: string; reason: string }): Promise<Result<null>>;
     staff(): Promise<Result<Staff>>;
     setAccess(input: { userId: string; access: AccessRequest }): Promise<Result<null>>;
+    /** Cadastros. As senhas iniciais voltam uma vez só e não ficam guardadas em lugar nenhum. */
+    getSetup(): Promise<Result<Setup>>;
+    getCompany(): Promise<Result<CompanyDetails>>;
+    saveCompany(input: CompanyInput): Promise<Result<null>>;
+    createPerson(input: NewPerson): Promise<Result<InitialPassword>>;
+    updatePerson(input: { userId: string; profile: ProfileInput }): Promise<Result<null>>;
+    setSchedule(input: { userId: string; schedule: ScheduleInput }): Promise<Result<null>>;
+    /** Gera outra senha inicial e encerra as sessões da pessoa. */
+    resetPassword(input: { userId: string }): Promise<Result<InitialPassword>>;
+    setStatus(input: { userId: string; status: UserStatus }): Promise<Result<null>>;
   };
   sync: {
     getState(): Promise<Result<SyncState>>;

@@ -13,8 +13,10 @@ import {
   HrController,
   ManagementController,
   PendingController,
+  RegistryController,
 } from './management/management.controller.js';
 import { ManagementService } from './management/management.service.js';
+import { RegistryService } from './management/registry.service.js';
 import { PullService } from './sync/pull.service.js';
 import { PushService } from './sync/push.service.js';
 import { SyncController } from './sync/sync.controller.js';
@@ -60,6 +62,7 @@ export class AppModule {
         SyncController,
         PendingController,
         HrController,
+        RegistryController,
         ManagementController,
       ],
       providers: [
@@ -70,6 +73,7 @@ export class AppModule {
         PushService,
         PullService,
         ManagementService,
+        RegistryService,
       ],
     };
   }

@@ -91,8 +91,20 @@ Gestor e RH, sempre com `Bearer`. `:scope` é `team` (exige o papel `manager`; s
 | `POST /management/:scope/adjustments/:id/decision`  | `{ decision, note }`; `note` obrigatória na recusa |
 | `GET /management/hr/suspicious?reference=`          | Marcações para conferir                            |
 | `POST /management/hr/entries/:id/void`              | `{ reason }`                                       |
-| `GET /management/hr/staff`                          | Papéis, gestor e jornada de cada um                |
+| `GET /management/hr/staff`                          | Cadastro, papéis, gestor e jornada de cada um      |
 | `POST /management/hr/staff/:id/access`              | `{ roles, managerId }`                             |
+| `GET /management/hr/setup`                          | O que falta cadastrar para começar a usar          |
+| `GET /management/hr/company`                        | Empresa, e quantos cartões já foram assinados      |
+| `POST /management/hr/company`                       | `companyInputSchema`                               |
+| `POST /management/hr/staff`                         | `newPersonSchema` → `initialPasswordSchema`        |
+| `POST /management/hr/staff/:id/profile`             | `profileInputSchema`                               |
+| `POST /management/hr/staff/:id/schedule`            | `scheduleInputSchema`                              |
+| `POST /management/hr/staff/:id/password`            | Outra senha inicial; encerra as sessões da pessoa  |
+| `POST /management/hr/staff/:id/status`              | `{ status }`: `active` ou `inactive`               |
+
+O RH não muda o próprio acesso, senha nem situação. O próprio perfil e a própria jornada ele só completa enquanto não tem
+nenhum registro de ponto; depois, outra pessoa do RH precisa mudar. A senha inicial aparece só na resposta: não fica no
+banco nem na auditoria.
 
 O `overview` recalcula o banco de horas de cada pessoa. Com 200 pessoas e um ano de marcações, levou 4 s no banco
 embutido; por isso a tela do RH só se atualiza sozinha a cada 5 minutos.
@@ -159,7 +171,17 @@ pnpm --filter @meuponto/api admin help
 Usa o `dist` (rode o build antes) e o mesmo `.env` da API. Com PGlite, a API precisa estar parada; com PostgreSQL, as duas
 podem rodar juntas. As senhas iniciais são geradas pelo comando; `user:reset-password` gera outra e encerra as sessões.
 
-Implantação típica:
+Para começar, crie só a primeira pessoa do RH. No primeiro acesso ela cadastra, pelo aplicativo, a empresa, o próprio
+perfil e jornada e as outras pessoas:
+
+```bash
+admin setup:hr --name "Nome Sobrenome" --username nome.sobrenome --password-file "C:/pasta/acesso.txt"
+```
+
+A senha inicial vai para o arquivo, que precisa ser novo; sem `--password-file`, aparece no terminal. O comando é recusado
+se já houver alguém do RH ativo.
+
+Tudo também pode ser feito por comandos:
 
 ```bash
 admin company:set --name "Empresa" --document "CNPJ" --address "Endereço" --closing-day 15

@@ -11,7 +11,10 @@ import {
   type CardStatus,
   type Company,
   type DayException,
+  type NewPerson,
+  type ProfileInput,
   type Role,
+  type ScheduleInput,
   type TimeEntry,
   type UserProfile,
   type WorkSchedule,
@@ -19,7 +22,7 @@ import {
 import { hashPassword } from '../auth/password.js';
 import { revokeSessions } from '../auth/tokens.js';
 import { audit } from '../common/audit.js';
-import { NotFoundError, SetupError } from '../config.js';
+import { InputError, NotFoundError, SetupError } from '../config.js';
 import { lockUser, type Database, type Queryable } from '../database/database.js';
 import {
   insertAdjustment,
@@ -46,6 +49,26 @@ import {
 import { suspiciousEntries } from './queries.js';
 
 const CLI = 'cli';
+/** O nome que a primeira migration grava em company_settings. */
+const UNCONFIGURED_COMPANY = 'Empresa não configurada';
+const DEFAULT_SCHEDULE = {
+  timezone: 'America/Maceio',
+  tolerancePerPunchMinutes: 5,
+  toleranceDailyMinutes: 10,
+};
+
+/** Quem decide: o nome informado na CLI, ou o usuário do aplicativo. */
+export interface Actor {
+  by: string;
+  byId?: string;
+  /**
+   * Confere a permissão na mesma transação que grava; lança se não puder. userId nulo: a mudança não
+   * é sobre um colaborador que já existe.
+   */
+  authorize?: (tx: Queryable, userId: string | null) => Promise<void>;
+}
+const BY_CLI: Actor = { by: CLI };
+const signedBy = (actor: Actor) => ({ actor: actor.by, actorId: actor.byId ?? null });
 
 export async function findUser(q: Queryable, username: string): Promise<UserRow> {
   const [user] = await q.query<UserRow>('select * from users where username = $1', [
@@ -70,13 +93,21 @@ export async function countSignedReports(q: Queryable): Promise<number> {
   return row!.total;
 }
 
-export async function setCompany(db: Database, company: Company): Promise<void> {
+export const isCompanyConfigured = (company: Company): boolean =>
+  company.name !== UNCONFIGURED_COMPANY && company.document !== '';
+
+export async function setCompany(
+  db: Database,
+  company: Company,
+  actor: Actor = BY_CLI,
+): Promise<void> {
   await db.transaction(async (tx) => {
+    await actor.authorize?.(tx, null);
     await tx.query(
       'update company_settings set name = $1, document = $2, address = $3, closing_day = $4',
       [company.name, company.document, company.address, company.closingDay],
     );
-    await audit(tx, { actor: CLI, action: 'company.set', detail: company });
+    await audit(tx, { ...signedBy(actor), action: 'company.set', detail: company });
   });
 }
 
@@ -97,34 +128,166 @@ export async function createUser(
 ): Promise<void> {
   checkPassword(password);
   const passwordHash = await hashPassword(password);
+  await db.transaction((tx) =>
+    insertUser(tx, profile, { passwordHash, tracksTime, temporary }, BY_CLI),
+  );
+}
+
+async function insertUser(
+  tx: Queryable,
+  profile: UserProfile,
+  account: { passwordHash: string; tracksTime: boolean; temporary: boolean },
+  actor: Actor,
+): Promise<void> {
+  const rows = await tx.query(
+    `insert into users (id, name, username, registration, job_title, department, admission_date,
+       tracking_start_date, opening_bank_minutes, password_hash, tracks_time, must_change_password)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     on conflict (username) do nothing returning id`,
+    [
+      profile.id,
+      profile.name,
+      profile.username,
+      profile.registration,
+      profile.jobTitle,
+      profile.department,
+      profile.admissionDate,
+      profile.trackingStartDate,
+      profile.openingBankMinutes,
+      account.passwordHash,
+      account.tracksTime,
+      account.temporary,
+    ],
+  );
+  if (!rows.length)
+    throw new InputError(`Já existe um colaborador com o usuário ${profile.username}.`);
+  await audit(tx, {
+    ...signedBy(actor),
+    action: 'user.create',
+    userId: profile.id,
+    detail: { ...profile, tracksTime: account.tracksTime },
+  });
+}
+
+/** Cadastro feito pelo RH: conta, papéis, gestor e jornada, tudo ou nada. */
+export async function createPerson(
+  db: Database,
+  { roles, managerId, schedule, tracksTime, ...profile }: NewPerson,
+  password: string,
+  actor: Actor,
+): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  const id = randomUUID();
   await db.transaction(async (tx) => {
-    const rows = await tx.query(
-      `insert into users (id, name, username, registration, job_title, department, admission_date,
-         tracking_start_date, opening_bank_minutes, password_hash, tracks_time,
-         must_change_password)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (username) do nothing returning id`,
+    await lockAccess(tx);
+    await actor.authorize?.(tx, null);
+    await assertRegistrationFree(tx, profile.registration, id);
+    await insertUser(
+      tx,
+      { ...profile, id, openingBankMinutes: 0 },
+      { passwordHash, tracksTime, temporary: true },
+      actor,
+    );
+    await applyAccess(tx, id, { roles, managerId }, actor);
+    if (tracksTime && schedule)
+      await insertSchedule(tx, id, await completeSchedule(tx, id, schedule), actor);
+  });
+}
+
+/** A primeira pessoa do RH, que cadastra as outras pelo aplicativo e completa o próprio cadastro. */
+export async function createFirstHr(
+  db: Database,
+  person: { name: string; username: string },
+  password: string,
+  today: string,
+): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  const id = randomUUID();
+  await db.transaction(async (tx) => {
+    await lockAccess(tx);
+    const [hr] = await tx.query<{ name: string }>(
+      `select u.name from users u join user_roles r on r.user_id = u.id
+       where r.role = 'hr' and u.status = 'active' limit 1`,
+    );
+    if (hr)
+      throw new SetupError(`${hr.name} já é do RH e pode cadastrar as pessoas no aplicativo.`);
+    const profile: UserProfile = {
+      id,
+      ...person,
+      ...{ registration: '', jobTitle: '', department: '', openingBankMinutes: 0 },
+      ...{ admissionDate: today, trackingStartDate: today },
+    };
+    await insertUser(tx, profile, { passwordHash, tracksTime: true, temporary: true }, BY_CLI);
+    await applyAccess(tx, id, { roles: ['manager', 'hr'] }, BY_CLI);
+  });
+}
+
+async function assertRegistrationFree(
+  tx: Queryable,
+  registration: string,
+  userId: string,
+): Promise<void> {
+  const [taken] = await tx.query<{ name: string }>(
+    "select name from users where registration = $1 and status = 'active' and id <> $2 limit 1",
+    [registration, userId],
+  );
+  if (taken) throw new InputError(`A matrícula ${registration} já é de ${taken.name}.`);
+}
+
+/** Já marcou ponto, fez um pedido ou assinou. */
+export async function hasRecords(q: Queryable, userId: string): Promise<boolean> {
+  const rows = await q.query(
+    `select 1 from time_entries where user_id = $1
+     union all select 1 from adjustment_requests where user_id = $1
+     union all select 1 from report_signatures where user_id = $1 limit 1`,
+    [userId],
+  );
+  return rows.length > 0;
+}
+
+export async function updateProfile(
+  db: Database,
+  userId: string,
+  profile: ProfileInput,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockAccess(tx);
+    await lockUser(tx, userId);
+    await actor.authorize?.(tx, userId);
+    const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+    if (!user) throw new NotFoundError('Colaborador não encontrado.');
+    if (user.status === 'active') await assertRegistrationFree(tx, profile.registration, userId);
+    if (profile.trackingStartDate !== user.tracking_start_date && (await hasRecords(tx, userId)))
+      throw new SetupError(
+        `${user.name} já tem registros de ponto: a data em que o controle começa não muda mais.`,
+      );
+    await tx.query(
+      `update users set name = $2, registration = $3, job_title = $4, department = $5,
+         admission_date = $6, tracking_start_date = $7 where id = $1`,
       [
-        profile.id,
+        userId,
         profile.name,
-        profile.username,
         profile.registration,
         profile.jobTitle,
         profile.department,
         profile.admissionDate,
         profile.trackingStartDate,
-        profile.openingBankMinutes,
-        passwordHash,
-        tracksTime,
-        temporary,
       ],
     );
-    if (!rows.length)
-      throw new SetupError(`Já existe um colaborador com o usuário ${profile.username}.`);
+    const before: ProfileInput = {
+      name: user.name,
+      registration: user.registration,
+      jobTitle: user.job_title,
+      department: user.department,
+      admissionDate: user.admission_date,
+      trackingStartDate: user.tracking_start_date,
+    };
     await audit(tx, {
-      actor: CLI,
-      action: 'user.create',
-      userId: profile.id,
-      detail: { ...profile, tracksTime },
+      ...signedBy(actor),
+      action: 'user.profile',
+      userId,
+      detail: { before, after: profile },
     });
   });
 }
@@ -134,18 +297,20 @@ export async function resetPassword(
   db: Database,
   username: string,
   password: string,
+  actor: Actor = BY_CLI,
 ): Promise<void> {
   checkPassword(password);
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
     const user = await findUser(tx, username);
     await lockUser(tx, user.id);
+    await actor.authorize?.(tx, user.id);
     await tx.query(
       'update users set password_hash = $2, must_change_password = true where id = $1',
       [user.id, passwordHash],
     );
     await revokeSessions(tx, user.id);
-    await audit(tx, { actor: CLI, action: 'user.reset_password', userId: user.id });
+    await audit(tx, { ...signedBy(actor), action: 'user.reset_password', userId: user.id });
   });
 }
 
@@ -161,17 +326,9 @@ export async function setTimeTracking(
     const tracksTime = trackingStart !== null;
     if (user.tracks_time === tracksTime)
       throw new SetupError(`${user.name} já ${tracksTime ? 'bate' : 'não bate'} ponto.`);
-    if (!tracksTime) {
-      // O cartão de quem já marcou ponto é documento: não pode sumir das listas.
-      const [used] = await tx.query(
-        `select 1 from time_entries where user_id = $1
-         union all select 1 from adjustment_requests where user_id = $1
-         union all select 1 from report_signatures where user_id = $1 limit 1`,
-        [user.id],
-      );
-      if (used)
-        throw new SetupError(`${user.name} já tem registros de ponto, e eles precisam continuar.`);
-    }
+    // O cartão de quem já marcou ponto é documento: não pode sumir das listas.
+    if (!tracksTime && (await hasRecords(tx, user.id)))
+      throw new SetupError(`${user.name} já tem registros de ponto, e eles precisam continuar.`);
     await tx.query(
       `update users set tracks_time = $2,
          tracking_start_date = coalesce($3::date, tracking_start_date) where id = $1`,
@@ -191,13 +348,15 @@ export async function setUserStatus(
   db: Database,
   username: string,
   status: UserRow['status'],
+  actor: Actor = BY_CLI,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const user = await findUser(tx, username);
     await lockUser(tx, user.id);
+    await actor.authorize?.(tx, user.id);
     await tx.query('update users set status = $2 where id = $1', [user.id, status]);
     if (status === 'inactive') await revokeSessions(tx, user.id);
-    await audit(tx, { actor: CLI, action: `user.${status}`, userId: user.id });
+    await audit(tx, { ...signedBy(actor), action: `user.${status}`, userId: user.id });
   });
 }
 
@@ -205,6 +364,66 @@ export async function addSchedule(
   db: Database,
   userId: string,
   input: Omit<WorkSchedule, 'id' | 'version'>,
+): Promise<WorkSchedule> {
+  return db.transaction((tx) => insertSchedule(tx, userId, input, BY_CLI));
+}
+
+/** Jornada informada pelo RH. */
+export async function setSchedule(
+  db: Database,
+  userId: string,
+  input: ScheduleInput,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUser(tx, userId);
+    await actor.authorize?.(tx, userId);
+    const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+    if (!user) throw new NotFoundError('Colaborador não encontrado.');
+    if (!user.tracks_time) throw new SetupError(`${user.name} não bate ponto.`);
+    await insertSchedule(tx, userId, await completeSchedule(tx, userId, input), actor);
+  });
+}
+
+/** O que o RH não informa vem da última jornada; o código identifica o horário no cartão. */
+async function completeSchedule(
+  tx: Queryable,
+  userId: string,
+  input: ScheduleInput,
+): Promise<Omit<WorkSchedule, 'id' | 'version'>> {
+  const { schedules } = await loadRemoteConfig(tx, userId);
+  const workDays = [...new Set(input.workDays)].sort();
+  const hours = (s: ScheduleInput) =>
+    [
+      s.expectedStart,
+      s.expectedBreakStart,
+      s.expectedBreakEnd,
+      s.expectedEnd,
+      ...s.workDays,
+    ].join();
+  const wanted = hours({ ...input, workDays });
+  const same = schedules.find((s) => hours({ ...s, workDays: [...s.workDays].sort() }) === wanted);
+  const highest = Math.max(
+    0,
+    ...schedules.map((s) => Number(s.code)).filter((code) => Number.isInteger(code)),
+  );
+  const last = schedules.toSorted((a, b) => a.version - b.version).at(-1);
+  const { timezone, tolerancePerPunchMinutes, toleranceDailyMinutes } = last ?? DEFAULT_SCHEDULE;
+  return {
+    ...input,
+    workDays,
+    code: same?.code ?? String(highest + 1).padStart(2, '0'),
+    timezone,
+    tolerancePerPunchMinutes,
+    toleranceDailyMinutes,
+  };
+}
+
+async function insertSchedule(
+  tx: Queryable,
+  userId: string,
+  input: Omit<WorkSchedule, 'id' | 'version'>,
+  actor: Actor,
 ): Promise<WorkSchedule> {
   const times = [
     input.expectedStart,
@@ -217,42 +436,40 @@ export async function addSchedule(
     throw new SetupError(
       'Os horários precisam estar em ordem: entrada, almoço, retorno e saída no mesmo dia.',
     );
-  return db.transaction(async (tx) => {
-    await lockUser(tx, userId);
-    const [last] = await tx.query<{ version: number }>(
-      'select coalesce(max(version), 0)::int as version from work_schedules where user_id = $1',
-      [userId],
-    );
-    const schedule: WorkSchedule = { id: randomUUID(), ...input, version: last!.version + 1 };
-    await tx.query(
-      `insert into work_schedules (id, user_id, code, work_days, expected_start, expected_break_start,
-         expected_break_end, expected_end, timezone, version, effective_from, tolerance_per_punch_minutes,
-         tolerance_daily_minutes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-      [
-        schedule.id,
-        userId,
-        schedule.code,
-        schedule.workDays,
-        schedule.expectedStart,
-        schedule.expectedBreakStart,
-        schedule.expectedBreakEnd,
-        schedule.expectedEnd,
-        schedule.timezone,
-        schedule.version,
-        schedule.effectiveFrom,
-        schedule.tolerancePerPunchMinutes,
-        schedule.toleranceDailyMinutes,
-      ],
-    );
-    await audit(tx, {
-      actor: CLI,
-      action: 'schedule.set',
+  await lockUser(tx, userId);
+  const [last] = await tx.query<{ version: number }>(
+    'select coalesce(max(version), 0)::int as version from work_schedules where user_id = $1',
+    [userId],
+  );
+  const schedule: WorkSchedule = { id: randomUUID(), ...input, version: last!.version + 1 };
+  await tx.query(
+    `insert into work_schedules (id, user_id, code, work_days, expected_start, expected_break_start,
+       expected_break_end, expected_end, timezone, version, effective_from, tolerance_per_punch_minutes,
+       tolerance_daily_minutes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      schedule.id,
       userId,
-      entityId: schedule.id,
-      detail: { ...schedule },
-    });
-    return schedule;
+      schedule.code,
+      schedule.workDays,
+      schedule.expectedStart,
+      schedule.expectedBreakStart,
+      schedule.expectedBreakEnd,
+      schedule.expectedEnd,
+      schedule.timezone,
+      schedule.version,
+      schedule.effectiveFrom,
+      schedule.tolerancePerPunchMinutes,
+      schedule.toleranceDailyMinutes,
+    ],
+  );
+  await audit(tx, {
+    ...signedBy(actor),
+    action: 'schedule.set',
+    userId,
+    entityId: schedule.id,
+    detail: { ...schedule },
   });
+  return schedule;
 }
 
 /** userId nulo: vale para todos. Repetir a data troca a descrição. */
@@ -280,14 +497,6 @@ export function leaveDays(from: string, to: string, kind: DayException['kind'], 
   if (diffDays(from, to) > 366)
     throw new SetupError('Intervalo maior que um ano; confira as datas.');
   return dateRange(from, to).map((date) => ({ date, kind, label }));
-}
-
-/** Quem decide: o nome informado na CLI, ou o usuário do aplicativo. */
-export interface Actor {
-  by: string;
-  byId?: string;
-  /** Confere a permissão sobre o colaborador na mesma transação que grava; lança se não puder. */
-  authorize?: (tx: Queryable, userId: string) => Promise<void>;
 }
 
 export interface Review extends Actor {
@@ -533,52 +742,69 @@ export async function reportStatus(
   return result;
 }
 
+interface AccessChange {
+  roles?: Role[];
+  managerId?: string | null;
+}
+
+/** Papel e equipe dependem de mais de uma pessoa: uma mudança por vez. */
+const lockAccess = (tx: Queryable) =>
+  tx.query("select pg_advisory_xact_lock(hashtextextended('meuponto:access', 0))");
+
 /** O que for omitido não muda. */
 export async function setAccess(
   db: Database,
   userId: string,
-  input: { roles?: Role[]; managerId?: string | null },
+  input: AccessChange,
   actor: Actor,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    // Papel e equipe dependem de mais de uma pessoa: uma mudança por vez.
-    await tx.query("select pg_advisory_xact_lock(hashtextextended('meuponto:access', 0))");
+    await lockAccess(tx);
     await actor.authorize?.(tx, userId);
-    const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
-    if (!user) throw new NotFoundError('Colaborador não encontrado.');
-    const before = { roles: await loadRoles(tx, userId), managerId: user.manager_id };
-    const roles = input.roles ? [...new Set(input.roles)] : before.roles;
-    const managerId = input.managerId === undefined ? before.managerId : input.managerId;
+    await applyAccess(tx, userId, input, actor);
+  });
+}
 
-    if (managerId && managerId !== before.managerId) await checkManager(tx, user, managerId);
-    if (before.roles.includes('manager') && !roles.includes('manager')) {
-      const [team] = await tx.query<{ total: number }>(
-        "select count(*)::int as total from users where manager_id = $1 and status = 'active'",
-        [userId],
-      );
-      if (team!.total)
-        throw new SetupError(
-          `${user.name} ainda é gestor de ${team!.total} pessoa(s). Troque o gestor delas antes.`,
-        );
-    }
+/** Depois de lockAccess. */
+async function applyAccess(
+  tx: Queryable,
+  userId: string,
+  input: AccessChange,
+  actor: Actor,
+): Promise<void> {
+  const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+  if (!user) throw new NotFoundError('Colaborador não encontrado.');
+  const before = { roles: await loadRoles(tx, userId), managerId: user.manager_id };
+  const roles = input.roles ? [...new Set(input.roles)] : before.roles;
+  const managerId = input.managerId === undefined ? before.managerId : input.managerId;
 
-    await tx.query('update users set manager_id = $2 where id = $1', [userId, managerId]);
-    await tx.query('delete from user_roles where user_id = $1 and role <> all($2::text[])', [
-      userId,
-      roles,
-    ]);
-    for (const role of roles)
-      await tx.query(
-        'insert into user_roles (user_id, role) values ($1, $2) on conflict do nothing',
-        [userId, role],
+  if (managerId && managerId !== before.managerId) await checkManager(tx, user, managerId);
+  if (before.roles.includes('manager') && !roles.includes('manager')) {
+    const [team] = await tx.query<{ total: number }>(
+      "select count(*)::int as total from users where manager_id = $1 and status = 'active'",
+      [userId],
+    );
+    if (team!.total)
+      throw new SetupError(
+        `${user.name} ainda é gestor de ${team!.total} pessoa(s). Troque o gestor delas antes.`,
       );
-    await audit(tx, {
-      actor: actor.by,
-      actorId: actor.byId ?? null,
-      action: 'user.access',
-      userId,
-      detail: { before, after: { roles, managerId } },
-    });
+  }
+
+  await tx.query('update users set manager_id = $2 where id = $1', [userId, managerId]);
+  await tx.query('delete from user_roles where user_id = $1 and role <> all($2::text[])', [
+    userId,
+    roles,
+  ]);
+  for (const role of roles)
+    await tx.query(
+      'insert into user_roles (user_id, role) values ($1, $2) on conflict do nothing',
+      [userId, role],
+    );
+  await audit(tx, {
+    ...signedBy(actor),
+    action: 'user.access',
+    userId,
+    detail: { before, after: { roles, managerId } },
   });
 }
 

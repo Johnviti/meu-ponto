@@ -29,6 +29,8 @@ export interface AppConfig {
 
 /** Erro de configuração ou de operação: só a mensagem interessa a quem está no terminal. */
 export class SetupError extends Error {}
+/** O dado informado não serve: na API é 400, e não um conflito com o estado atual. */
+export class InputError extends SetupError {}
 /** Não existe, ou quem pediu não pode saber que existe. */
 export class NotFoundError extends SetupError {}
 

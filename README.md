@@ -22,7 +22,7 @@ Em outro terminal:
 pnpm dev:desktop
 ```
 
-Entre com `demo@meuponto.test` (colaboradora), `gestor@meuponto.test` ou `rh@meuponto.test`. A senha e o restante da
+Entre com `demo` (colaboradora), `gestor` ou `rh`. A senha e o restante da
 equipe de demonstração estão em [docs/api.md](docs/api.md).
 
 ## Verificar
@@ -33,10 +33,12 @@ pnpm lint
 pnpm test
 pnpm build
 node scripts/e2e.mjs
+node scripts/e2e-setup.mjs
 ```
 
-O último abre o aplicativo de verdade contra a API e percorre o fluxo da seção 12 da especificação: marcar com e sem
-internet, fechar e reabrir, assinar o cartão, reconectar, conferir o banco central e decidir pedidos como gestor e RH.
+Os dois últimos abrem o aplicativo de verdade contra a API. O primeiro percorre o fluxo da seção 12 da especificação: marcar com e sem
+internet, fechar e reabrir, assinar o cartão, reconectar, conferir o banco central e decidir pedidos como gestor e RH. O
+segundo faz a implantação do zero: a primeira pessoa do RH cadastra a empresa, a si mesma e a equipe pelo aplicativo.
 
 ## Gerar o instalador
 

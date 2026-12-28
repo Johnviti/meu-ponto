@@ -61,6 +61,14 @@ describe('tour', () => {
       expect(steps.map((s) => s.text).join(' ')).not.toMatch(/Meu ponto|seu próprio ponto/);
   });
 
+  it('só o tour do RH ensina a cadastrar pessoas e a empresa', () => {
+    const paths = (view: 'employee' | 'team' | 'hr') => tourOf(view, true).map((s) => s.path);
+    for (const path of ['/rh/acessos', '/rh/empresa']) {
+      expect(paths('hr')).toContain(path);
+      expect([...paths('team'), ...paths('employee')]).not.toContain(path);
+    }
+  });
+
   it('todo passo depois de um clique sabe onde está ou foi aberto por ele', () => {
     for (const { steps } of tours)
       steps.forEach((step, i) => {

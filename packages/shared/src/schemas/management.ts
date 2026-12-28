@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { MonthlyReport } from '../rules/report.js';
+import { formatCnpj, isCnpj } from '../rules/cnpj.js';
 import {
   adjustmentRequestSchema,
+  companySchema,
   dateSchema,
   eventTypeSchema,
   localDateTimeSchema,
@@ -9,6 +11,8 @@ import {
   reportSignatureSchema,
   roleSchema,
   timeEntrySchema,
+  timeSchema,
+  usernameSchema,
   utcSchema,
   uuidSchema,
 } from './index.js';
@@ -160,16 +164,101 @@ export const suspiciousEntriesSchema = z.object({
 
 export const voidRequestSchema = z.object({ reason: z.string().trim().min(5).max(500) });
 
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** Jornada como o RH informa. Intervalo de tamanho zero é jornada corrida. */
+export const scheduleInputSchema = z
+  .object({
+    effectiveFrom: dateSchema,
+    /** 0=domingo ... 6=sábado */
+    workDays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    expectedStart: timeSchema,
+    expectedBreakStart: timeSchema,
+    expectedBreakEnd: timeSchema,
+    expectedEnd: timeSchema,
+  })
+  .refine(
+    (s) => {
+      const [start, breakStart, breakEnd, end] = [
+        s.expectedStart,
+        s.expectedBreakStart,
+        s.expectedBreakEnd,
+        s.expectedEnd,
+      ].map(minutesOf) as [number, number, number, number];
+      return start < end && start <= breakStart && breakStart <= breakEnd && breakEnd <= end;
+    },
+    {
+      message: 'Os horários precisam estar em ordem: entrada, almoço, retorno e saída.',
+      path: ['expectedEnd'],
+    },
+  );
+
+export const profileInputSchema = z.object({
+  name: z.string().trim().min(3).max(150),
+  registration: z.string().trim().min(1).max(30),
+  jobTitle: z.string().trim().max(100),
+  department: z.string().trim().max(100),
+  admissionDate: dateSchema,
+  /** Antes desta data não há cálculo. Só muda enquanto a pessoa não tem registros. */
+  trackingStartDate: dateSchema,
+});
+
+export const newPersonSchema = profileInputSchema.extend({
+  username: usernameSchema,
+  /** false: só gerencia; a jornada é ignorada. */
+  tracksTime: z.boolean(),
+  roles: z.array(roleSchema).max(2),
+  managerId: uuidSchema.nullable(),
+  schedule: scheduleInputSchema.nullable(),
+});
+
+/** A senha inicial, mostrada uma única vez a quem cadastrou. */
+export const initialPasswordSchema = z.object({ username: z.string(), password: z.string() });
+
+export const userStatusSchema = z.enum(['active', 'inactive']);
+
+export const companyInputSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  document: z.string().refine(isCnpj, 'CNPJ inválido.').transform(formatCnpj),
+  address: z.string().trim().min(5).max(300),
+  closingDay: companySchema.shape.closingDay,
+});
+
+export const companyDetailsSchema = z.object({
+  company: companySchema,
+  /** false: ainda com os dados provisórios da instalação. */
+  configured: z.boolean(),
+  /** Mudar nome, CNPJ ou fechamento pede nova assinatura destes cartões. */
+  signedCards: z.number().int(),
+});
+
+/** O que falta para o sistema estar pronto para uso; quem vê é o RH. */
+export const setupSchema = z.object({
+  company: z.boolean(),
+  /** Matrícula de quem está logado. */
+  ownProfile: z.boolean(),
+  /** Jornada de quem está logado; true para quem não bate ponto. */
+  ownSchedule: z.boolean(),
+  /** Há mais alguém cadastrado. */
+  people: z.boolean(),
+});
+
 export const staffSchema = z.object({
   people: z.array(
     personSchema.extend({
       username: z.string(),
-      status: z.enum(['active', 'inactive']),
+      status: userStatusSchema,
       roles: z.array(roleSchema),
       managerId: uuidSchema.nullable(),
       tracksTime: z.boolean(),
-      /** Ex.: "08:00-17:00"; null quando falta definir. */
-      schedule: z.string().nullable(),
+      admissionDate: dateSchema,
+      trackingStartDate: dateSchema,
+      /** A que vale hoje ou, se ainda não começou, a primeira que vai valer. null: falta definir. */
+      schedule: scheduleInputSchema.nullable(),
+      /** Já marcou, pediu ajuste ou assinou. Antes disso a própria pessoa do RH pode acertar o seu cadastro. */
+      hasRecords: z.boolean(),
+      /** Mudar nome, matrícula, cargo, área ou admissão pede nova assinatura destes cartões. */
+      signedCards: z.number().int(),
       lastSyncAt: utcSchema.nullable(),
       self: z.boolean(),
     }),

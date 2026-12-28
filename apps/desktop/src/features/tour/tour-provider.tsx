@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '@/hooks/use-session';
+import { useSetup } from '@/hooks/use-setup';
 import { viewAt, viewsFor, type ViewKey } from '@/lib/views';
 import { tourOf } from './steps';
 import { Tour } from './tour';
@@ -24,14 +25,17 @@ export function TourProvider({ online, children }: { online: boolean; children: 
   const { user, tracksTime } = session;
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { busy: settingUp } = useSetup();
   const [seen, setSeen] = useState(() => readSeen(user.id));
   const [running, setRunning] = useState<ViewKey | null>(null);
 
   // Só na página inicial da visão: quem chegou por uma notificação quer resolver outra coisa.
+  // Na implantação o guia vem antes; o tour fica para quando o básico estiver cadastrado.
   // Equipe e RH dependem do servidor; sem ele o tour mostraria telas vazias.
   const { key, pages } = viewAt(pathname, viewsFor(session));
   if (
     !running &&
+    !settingUp &&
     pathname === pages[0].to &&
     !seen.includes(key) &&
     (key === 'employee' ? tracksTime : online)

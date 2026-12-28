@@ -37,7 +37,7 @@ Cada envio para `main` que mexa na API publica uma versão nova, desde que o Ren
 aplicativo dele no GitHub (**Configure account**). Com o repositório ligado só pelo endereço público, o Render não é
 avisado: publique em **Manual Deploy > Deploy latest commit**. Publique a API antes de distribuir um instalador novo.
 
-## 3. Empresa e primeiras pessoas
+## 3. Primeira pessoa do RH
 
 No computador de quem administra, crie `.env.producao` na raiz do projeto (o git ignora) só com:
 
@@ -45,27 +45,21 @@ No computador de quem administra, crie `.env.producao` na raiz do projeto (o git
 DATABASE_URL=postgresql://...
 ```
 
-E rode os comandos com ele:
+E crie a primeira conta:
 
 ```powershell
 pnpm build
-function admin { node --env-file=.env.producao apps/api/dist/admin/cli.js @args }
-admin company:set --name "Empresa" --document "00.000.000/0001-00" --address "Rua, 100"
+node --env-file=.env.producao apps/api/dist/admin/cli.js setup:hr --name "Nome Sobrenome" --username nome.sobrenome --password-file acesso-inicial.txt
 ```
 
-Quem bate ponto precisa de conta e jornada; gestor e RH, também do papel:
+O arquivo recebe o usuário e a senha inicial, que não aparecem em mais nenhum lugar. Entregue só à própria pessoa, por um
+canal privado, e apague o arquivo.
 
-```powershell
-admin user:create --name "Nome Sobrenome" --username nome.sobrenome --registration 001 --admission 2026-01-05
-admin schedule:set --username nome.sobrenome --from 2026-01-05 --start 08:00 --break-start 12:00 --break-end 13:00 --end 17:00
-admin user:set-roles --username nome.sobrenome --roles hr,manager
-admin user:set-manager --username outra.pessoa --manager nome.sobrenome
-```
+O resto é feito por ela no aplicativo, que guia o primeiro acesso: criar a própria senha, dados da empresa, o próprio
+cadastro e jornada, e as outras pessoas em **RH > Pessoas**, com a senha inicial de cada uma. O próprio cadastro só pode ser
+mudado pela pessoa até a primeira marcação; depois, por outra do RH ou pela linha de comando.
 
-Quem só acompanha a equipe, sem bater ponto, leva `--no-clock` no `user:create` e não tem jornada.
-
-Cada `user:create` mostra **uma vez** a senha inicial. Entregue só à própria pessoa, por um canal privado. No primeiro
-acesso o aplicativo obriga a criar outra. Se ela esquecer: `admin user:reset-password --username nome.sobrenome`.
+Se quem cuida do RH esquecer a senha e não houver outra pessoa do RH: `user:reset-password --username nome.sobrenome`.
 
 Não ponha esse endereço no `.env` comum: o ambiente de desenvolvimento passaria a gravar no banco oficial.
 

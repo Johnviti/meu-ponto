@@ -2,16 +2,24 @@ import {
   accessRequestSchema,
   adjustmentListSchema,
   cardsSchema,
+  companyDetailsSchema,
+  companyInputSchema,
   decisionRequestSchema,
   doneSchema,
+  initialPasswordSchema,
   managedAdjustmentsSchema,
   managementScopeSchema,
+  newPersonSchema,
   overviewSchema,
   pendingCountSchema,
   personCardSchema,
+  profileInputSchema,
   referenceSchema,
+  scheduleInputSchema,
+  setupSchema,
   staffSchema,
   suspiciousEntriesSchema,
+  userStatusSchema,
   uuidSchema,
   voidRequestSchema,
 } from '@meuponto/shared';
@@ -31,6 +39,12 @@ export const managementInputs = {
   suspicious: z.strictObject({ reference: referenceSchema }),
   voidEntry: z.strictObject({ id: uuidSchema, ...voidRequestSchema.shape }),
   setAccess: z.strictObject({ userId: uuidSchema, access: accessRequestSchema }),
+  person: z.strictObject({ userId: uuidSchema }),
+  saveCompany: companyInputSchema,
+  createPerson: newPersonSchema,
+  updatePerson: z.strictObject({ userId: uuidSchema, profile: profileInputSchema }),
+  setSchedule: z.strictObject({ userId: uuidSchema, schedule: scheduleInputSchema }),
+  setStatus: z.strictObject({ userId: uuidSchema, status: userStatusSchema }),
 };
 type Input<K extends keyof typeof managementInputs> = z.output<(typeof managementInputs)[K]>;
 
@@ -67,6 +81,27 @@ export class ManagementService {
   staff = () => this.call('hr/staff', staffSchema);
   setAccess = ({ userId, access }: Input<'setAccess'>) =>
     this.send(`hr/staff/${userId}/access`, access);
+
+  getSetup = () => this.call('hr/setup', setupSchema);
+  getCompany = () => this.call('hr/company', companyDetailsSchema);
+  saveCompany = (company: Input<'saveCompany'>) => this.register('hr/company', company);
+  createPerson = (person: Input<'createPerson'>) =>
+    this.call('hr/staff', initialPasswordSchema, person);
+  updatePerson = ({ userId, profile }: Input<'updatePerson'>) =>
+    this.register(`hr/staff/${userId}/profile`, profile);
+  setSchedule = ({ userId, schedule }: Input<'setSchedule'>) =>
+    this.register(`hr/staff/${userId}/schedule`, schedule);
+  resetPassword = ({ userId }: Input<'person'>) =>
+    this.call(`hr/staff/${userId}/password`, initialPasswordSchema, {});
+  setStatus = ({ userId, status }: Input<'setStatus'>) =>
+    this.send(`hr/staff/${userId}/status`, { status });
+
+  /** O cadastro pode ser o de quem está logado: a jornada nova precisa chegar logo a este computador. */
+  private async register(path: string, body: unknown): Promise<null> {
+    await this.send(path, body);
+    this.onStale();
+    return null;
+  }
 
   private async send(path: string, body: unknown): Promise<null> {
     await this.call(path, doneSchema, body);

@@ -6,6 +6,8 @@ coverage/
 .env
 .env.*
 !.env.example
+# Senha inicial gravada por setup:hr --password-file
+acesso-*.txt
 *.db
 *.db-shm
 *.db-wal

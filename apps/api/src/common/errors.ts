@@ -8,7 +8,7 @@ import {
 import type { ApiErrorBody } from '@meuponto/shared';
 import type { Response } from 'express';
 import type { z } from 'zod';
-import { NotFoundError, SetupError } from '../config.js';
+import { InputError, NotFoundError, SetupError } from '../config.js';
 
 export class ApiException extends HttpException {
   constructor(
@@ -59,7 +59,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
     // Operação recusada com explicação para quem pediu (ex.: solicitação já decidida).
     if (error instanceof SetupError) {
       const [status, code] =
-        error instanceof NotFoundError ? [404, 'NOT_FOUND'] : [409, 'NOT_POSSIBLE'];
+        error instanceof NotFoundError
+          ? [404, 'NOT_FOUND']
+          : error instanceof InputError
+            ? [400, 'VALIDATION']
+            : [409, 'NOT_POSSIBLE'];
       response.status(status).json({ code, message: error.message } satisfies ApiErrorBody);
       return;
     }

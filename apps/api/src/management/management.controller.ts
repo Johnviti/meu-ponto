@@ -13,18 +13,26 @@ import {
 import {
   accessRequestSchema,
   adjustmentListSchema,
+  companyInputSchema,
   decisionRequestSchema,
+  newPersonSchema,
+  profileInputSchema,
   referenceSchema,
+  scheduleInputSchema,
+  userStatusSchema,
   uuidSchema,
   voidRequestSchema,
 } from '@meuponto/shared';
+import { z } from 'zod';
 import { Auth, AuthGuard } from '../auth/auth.guard.js';
 import type { AuthContext } from '../auth/auth.service.js';
 import { parseBody } from '../common/errors.js';
 import { CurrentViewer, ManagementGuard, type Viewer } from './access.js';
 import { ManagementService } from './management.service.js';
+import { RegistryService } from './registry.service.js';
 
 const done = { ok: true } as const;
+const statusBody = z.object({ status: userStatusSchema });
 
 /** Quantas solicitações esperam por quem está logado, em cada papel que ele tem. */
 @Controller('management/pending')
@@ -122,6 +130,76 @@ export class HrController {
       parseBody(uuidSchema, id),
       parseBody(accessRequestSchema, body),
     );
+    return done;
+  }
+}
+
+/** Cadastro da empresa e das pessoas, feito pelo RH no aplicativo. */
+@Controller('management/hr')
+@UseGuards(AuthGuard, ManagementGuard)
+export class RegistryController {
+  constructor(@Inject(RegistryService) private readonly service: RegistryService) {}
+
+  @Get('setup')
+  @Header('Cache-Control', 'no-store')
+  setup(@CurrentViewer() viewer: Viewer) {
+    return this.service.setup(viewer);
+  }
+
+  @Get('company')
+  @Header('Cache-Control', 'no-store')
+  company() {
+    return this.service.company();
+  }
+
+  @Post('company')
+  @HttpCode(200)
+  async saveCompany(@CurrentViewer() viewer: Viewer, @Body() body: unknown) {
+    await this.service.saveCompany(viewer, parseBody(companyInputSchema, body));
+    return done;
+  }
+
+  @Post('staff')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  create(@CurrentViewer() viewer: Viewer, @Body() body: unknown) {
+    return this.service.createPerson(viewer, parseBody(newPersonSchema, body));
+  }
+
+  @Post('staff/:id/profile')
+  @HttpCode(200)
+  async profile(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
+    await this.service.updateProfile(
+      viewer,
+      parseBody(uuidSchema, id),
+      parseBody(profileInputSchema, body),
+    );
+    return done;
+  }
+
+  @Post('staff/:id/schedule')
+  @HttpCode(200)
+  async schedule(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
+    await this.service.setSchedule(
+      viewer,
+      parseBody(uuidSchema, id),
+      parseBody(scheduleInputSchema, body),
+    );
+    return done;
+  }
+
+  @Post('staff/:id/password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  password(@CurrentViewer() viewer: Viewer, @Param('id') id: string) {
+    return this.service.resetPassword(viewer, parseBody(uuidSchema, id));
+  }
+
+  @Post('staff/:id/status')
+  @HttpCode(200)
+  async status(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
+    const { status } = parseBody(statusBody, body);
+    await this.service.setStatus(viewer, parseBody(uuidSchema, id), status);
     return done;
   }
 }

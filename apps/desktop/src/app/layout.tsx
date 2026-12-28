@@ -4,6 +4,7 @@ import { toLocal } from '@meuponto/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ReauthDialog } from '@/features/auth/reauth-dialog';
+import { SetupReminder } from '@/features/setup/setup-guide';
 import { UnsentBanner } from '@/features/sync/unsent-banner';
 import { TourProvider } from '@/features/tour/tour-provider';
 import { useTimezone } from '@/hooks/use-dashboard';
@@ -89,6 +90,7 @@ export function Layout() {
                   mas evite marcar o mesmo horário nos dois.
                 </Alert>
               )}
+              {pathname !== '/rh' && <SetupReminder />}
               <ErrorBoundary key={pathname}>
                 <Outlet />
               </ErrorBoundary>

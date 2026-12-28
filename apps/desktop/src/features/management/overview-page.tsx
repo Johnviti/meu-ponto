@@ -12,6 +12,7 @@ import { Badge, Seal } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Empty, LoadError, Loading } from '@/components/ui/states';
+import { SetupGuide } from '@/features/setup/setup-guide';
 import { useTimezone } from '@/hooks/use-dashboard';
 import { usePending } from '@/hooks/use-pending';
 import { useQuery } from '@/hooks/use-query';
@@ -51,13 +52,20 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
 
   return (
     <>
+      {scope === 'hr' && <SetupGuide />}
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
       {data && people.length === 0 && (
         <Card>
-          <Empty title="Ninguém na sua equipe ainda">
-            O RH define quem responde a você. Assim que isso acontecer, a equipe aparece aqui.
-          </Empty>
+          {scope === 'hr' ? (
+            <Empty title="Ninguém para acompanhar ainda">
+              Quem for cadastrado para bater ponto aparece aqui.
+            </Empty>
+          ) : (
+            <Empty title="Ninguém na sua equipe ainda">
+              O RH define quem responde a você. Assim que isso acontecer, a equipe aparece aqui.
+            </Empty>
+          )}
         </Card>
       )}
       {data && people.length > 0 && (

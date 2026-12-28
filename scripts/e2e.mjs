@@ -423,8 +423,9 @@ try {
   await switchTo('rh');
   await page.getByRole('link', { name: /^RH/ }).click();
   assert.ok((await walkTour('Esta é a visão do RH')).includes('Papéis e equipes'));
-  await page.getByRole('link', { name: 'Acessos' }).click();
-  await page.getByRole('button', { name: /Editar acesso de Marina/ }).click();
+  await page.getByRole('link', { name: 'Pessoas' }).click();
+  await page.getByRole('button', { name: /Editar Marina/ }).click();
+  await page.getByRole('tab', { name: 'Acesso' }).click();
   await page.getByLabel('Responde a').selectOption('');
   await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click();
   await page.getByRole('row', { name: /Marina.*Sem gestor/ }).waitFor();

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatCnpj,
+  isCnpj,
   availableActions, buildMonthlyReport, canonicalReportJson, effectiveEntries, formatMinutes, journeyState, localDateTimeSchema, localToUtc,
   periodForDate, periodOf, resolveWorkDate, summarizeDay, toLocal, type EventType, type RemoteConfig, type TimeEntry,
 } from '../src/index.js';
@@ -142,5 +144,24 @@ describe('cartão mensal', () => {
     const a = canonicalReportJson(buildMonthlyReport(input));
     expect(canonicalReportJson(buildMonthlyReport({ ...input, entries: [...entries].reverse() }))).toBe(a);
     expect(canonicalReportJson(buildMonthlyReport({ ...input, entries: entries.slice(0, -1) }))).not.toBe(a);
+  });
+});
+
+describe('CNPJ', () => {
+  it('confere os dígitos, com ou sem pontuação e também com letras', () => {
+    expect(isCnpj('11.222.333/0001-81')).toBe(true);
+    expect(isCnpj('11222333000181')).toBe(true);
+    expect(isCnpj('12.ABC.345/01DE-35')).toBe(true);
+    for (const wrong of ['11.222.333/0001-82', '00.000.000/0000-00', '1122233300018', ''])
+      expect(isCnpj(wrong), wrong).toBe(false);
+  });
+  it('formata enquanto a pessoa digita', () => {
+    expect(['11', '112', '11222333', '112223330001', '11222333000181'].map(formatCnpj)).toEqual([
+      '11',
+      '11.2',
+      '11.222.333',
+      '11.222.333/0001',
+      '11.222.333/0001-81',
+    ]);
   });
 });

@@ -19,6 +19,7 @@ import {
   type Person,
   type PersonCard,
   type Role,
+  type ScheduleInput,
   type Situation,
   type Staff,
   type SuspiciousEntries,
@@ -231,12 +232,30 @@ export class ManagementService {
     const roles = await this.db.query<{ user_id: string; role: Role }>(
       'select user_id, role from user_roles order by role desc',
     );
-    const schedules = await this.db.query<{ user_id: string; label: string }>(
-      `select distinct on (user_id) user_id, expected_start || '-' || expected_end as label
-       from work_schedules where effective_from <= $1
-       order by user_id, effective_from desc, version desc`,
+    // A vigente vem primeiro; sem ela, a que começa antes.
+    const schedules = await this.db.query<ScheduleInput & { userId: string }>(
+      `select distinct on (user_id) user_id as "userId", effective_from as "effectiveFrom",
+         work_days as "workDays", expected_start as "expectedStart",
+         expected_break_start as "expectedBreakStart", expected_break_end as "expectedBreakEnd",
+         expected_end as "expectedEnd"
+       from work_schedules
+       order by user_id, effective_from <= $1 desc,
+         case when effective_from <= $1 then effective_from end desc, effective_from, version desc`,
       [localToday(this.config.now(), [])],
     );
+    const activity = await this.db.query<{ id: string; records: boolean; signed: number }>(
+      `select id, exists (select 1 from time_entries where user_id = u.id)
+           or exists (select 1 from adjustment_requests where user_id = u.id)
+           or exists (select 1 from report_signatures where user_id = u.id) as records,
+         (select count(distinct reference)::int from report_signatures where user_id = u.id) as signed
+       from users u`,
+    );
+    const scheduleOf = (id: string): ScheduleInput | null => {
+      const found = schedules.find((s) => s.userId === id);
+      if (!found) return null;
+      const { userId: _userId, ...schedule } = found;
+      return schedule;
+    };
     return {
       people: (await this.users(viewer, true)).map((u) => ({
         ...toPerson(u),
@@ -245,7 +264,11 @@ export class ManagementService {
         roles: roles.filter((r) => r.user_id === u.id).map((r) => r.role),
         managerId: u.manager_id,
         tracksTime: u.tracks_time,
-        schedule: schedules.find((s) => s.user_id === u.id)?.label ?? null,
+        admissionDate: u.admission_date,
+        trackingStartDate: u.tracking_start_date,
+        schedule: scheduleOf(u.id),
+        hasRecords: activity.find((a) => a.id === u.id)?.records ?? false,
+        signedCards: activity.find((a) => a.id === u.id)?.signed ?? 0,
         lastSyncAt: u.last_sync_at,
         self: u.id === viewer.userId,
       })),

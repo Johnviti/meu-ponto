@@ -44,6 +44,7 @@ import { createMockManagement } from './mock-management';
  * Só entra em desenvolvimento. Cenários por endereço, separados por vírgula:
  *   ?cenario=login,offline,reauth,secundario,semservidor,desatualizado,conflito,mudou,encerrado,novo,duplicada
  *   e, para as outras visões: gestor,rh (juntos ou separados) e semequipe; com semponto, só gerencia
+ *   configurar (com rh): primeira pessoa do RH, com tudo por cadastrar
  * A senha "errada" é recusada, "inicial" pede uma nova e qualquer outra é aceita.
  */
 
@@ -689,6 +690,7 @@ export function createMockApi(): MeuPontoApi {
       nowLocal,
       offline: flags.has('offline'),
       empty: flags.has('semequipe'),
+      fresh: flags.has('configurar'),
       seed: (shift) => seed(config, startedOn, false, shift),
       entryAt,
       requestFor,

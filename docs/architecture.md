@@ -73,13 +73,17 @@ dos seus papéis e não aparece nas listas de ponto. O menu mostra só as visõe
 | ------------ | --------------- | -------------------------------------------------------------------------------------------------- |
 | Meu ponto    | todos           | Marca, confere, pede ajuste e assina. Funciona sem internet                                        |
 | Minha equipe | papel `manager` | Situação de agora, pedidos e cartões de quem **responde diretamente** a ele (`users.manager_id`)   |
-| RH           | papel `hr`      | O mesmo para todos, mais conferência e anulação de marcações suspeitas, papéis e gestor de cada um |
+| RH           | papel `hr`      | O mesmo para todos, mais empresa, cadastro de pessoas, jornadas, papéis e conferência de marcações |
 
 - **Quem decide é a API.** O papel é lido do banco a cada chamada e conferido de novo dentro da transação que grava;
   retirar um papel vale na hora. O aplicativo recebe os papéis no pull só para montar o menu.
 - Pessoa de fora da equipe responde 404, igual a um id que não existe.
 - Ninguém decide o próprio pedido, anula a própria marcação ou muda o próprio acesso, nem no RH. O primeiro RH é
-  definido pela CLI, e convém ter pelo menos dois.
+  criado pela CLI (`setup:hr`), e convém ter pelo menos dois.
+- O RH cadastra empresa, pessoas, jornadas e papéis pelo aplicativo. O próprio cadastro e a própria jornada só podem ser
+  mudados por ele **até o primeiro registro**: depois disso, mexeriam no próprio cartão.
+- A senha inicial de uma conta, ou a de quem esqueceu, é gerada no servidor e mostrada uma vez a quem pediu. Não vai para a
+  auditoria nem fica no computador.
 - Um pedido é decidido uma vez só, pelo gestor ou pelo RH, o que vier primeiro. Recusar exige explicação. A decisão
   chega à pessoa com o nome de quem decidiu e fica em `audit_logs` com `actor_id`.
 - Não dá para tirar o papel de gestor de quem ainda tem equipe, nem para duas pessoas serem gestoras uma da outra.

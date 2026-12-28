@@ -14,6 +14,7 @@ import {
   type RemoteConfig,
   type ReportSignature,
   type Role,
+  type ScheduleInput,
   type Situation,
   type TimeEntry,
 } from '@meuponto/shared';
@@ -28,6 +29,8 @@ interface Context {
   nowLocal: () => string;
   offline: boolean;
   empty: boolean;
+  /** ?cenario=configurar: a primeira pessoa do RH acabou de entrar, e nada foi cadastrado. */
+  fresh: boolean;
   seed: (shift: number) => { entries: TimeEntry[]; adjustments: AdjustmentRequest[] };
   entryAt: (date: string, type: EventType, time: string, extra?: Partial<TimeEntry>) => TimeEntry;
   requestFor: (
@@ -46,7 +49,25 @@ interface Member {
   entries: TimeEntry[];
   adjustments: AdjustmentRequest[];
   signed: boolean;
+  username: string;
+  active: boolean;
+  tracksTime: boolean;
+  admissionDate: string;
+  trackingStartDate: string;
+  schedule: ScheduleInput | null;
+  /** Cadastrada durante a demonstração: aparece só no cadastro, sem ponto fictício. */
+  isNew: boolean;
 }
+
+const MOCK_SCHEDULE: ScheduleInput = {
+  effectiveFrom: '2026-01-05',
+  workDays: [1, 2, 3, 4, 5],
+  expectedStart: '08:00',
+  expectedBreakStart: '12:00',
+  expectedBreakEnd: '13:00',
+  expectedEnd: '17:00',
+};
+const mockPassword = () => `demo${Math.random().toString(36).slice(2, 3)}-inicial`;
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const HR = uuid(1);
@@ -77,6 +98,15 @@ export function createMockManagement(context: Context): Management {
   const today = () => nowLocal().slice(0, 10);
   const TYPES: EventType[] = ['clock_in', 'break_start', 'break_end', 'clock_out'];
 
+  const registry = {
+    active: true,
+    tracksTime: true,
+    admissionDate: '2025-03-10',
+    trackingStartDate: '2025-03-10',
+    isNew: false,
+  };
+  let company = config.company;
+  let configured = !context.fresh;
   const members: Member[] = PEOPLE.map(([name, jobTitle, department, mine, marks, signed], i) => {
     const { entries, adjustments } = context.seed(i + 1);
     marks
@@ -95,6 +125,9 @@ export function createMockManagement(context: Context): Management {
       entries,
       adjustments,
       signed,
+      ...registry,
+      username: `pessoa${i + 1}`,
+      schedule: name.startsWith('Igor') ? null : MOCK_SCHEDULE,
     };
   });
   const self: Member = {
@@ -103,7 +136,16 @@ export function createMockManagement(context: Context): Management {
     managerId: HR,
     ...context.seed(0),
     signed: true,
+    ...registry,
+    username: me.username,
+    tracksTime: config.tracksTime,
+    schedule: MOCK_SCHEDULE,
   };
+  if (context.fresh) {
+    self.person = { ...me, registration: '', jobTitle: '', department: '' };
+    self.schedule = null;
+    self.managerId = null;
+  }
   members.push(self);
 
   // Um pedido de cada tipo esperando decisão.
@@ -142,7 +184,7 @@ export function createMockManagement(context: Context): Management {
 
   const inScope = (scope: ManagementScope) =>
     members.filter((m) =>
-      m === self && !config.tracksTime
+      m.isNew || context.fresh || (m === self && !config.tracksTime)
         ? false
         : scope === 'hr'
           ? true
@@ -181,6 +223,11 @@ export function createMockManagement(context: Context): Management {
       return run();
     });
   const notFound = () => fail('VALIDATION', 'Não encontramos este registro.');
+  const changing = <T>(userId: string, run: (member: Member) => Result<T>) =>
+    allowed('hr', () => {
+      const member = members.find((m) => m.person.id === userId);
+      return member ? run(member) : notFound();
+    });
 
   const suspicious = (m: Member) =>
     m === caio || m === self
@@ -399,17 +446,23 @@ export function createMockManagement(context: Context): Management {
     staff: () =>
       allowed('hr', () =>
         ok({
-          people: members.map((m, i) => ({
-            ...m.person,
-            username: `pessoa${i + 1}`,
-            status: 'active' as const,
-            roles: m.roles,
-            managerId: m.managerId,
-            tracksTime: m !== self || context.config.tracksTime,
-            schedule: m === igor ? null : '08:00-17:00',
-            lastSyncAt: null,
-            self: m === self,
-          })),
+          people: (context.fresh ? members.filter((m) => m === self || m.isNew) : members).map(
+            (m) => ({
+              ...m.person,
+              username: m.username,
+              status: m.active ? ('active' as const) : ('inactive' as const),
+              roles: m.roles,
+              managerId: m.managerId,
+              tracksTime: m.tracksTime,
+              admissionDate: m.admissionDate,
+              trackingStartDate: m.trackingStartDate,
+              schedule: m.schedule,
+              hasRecords: !m.isNew && !context.fresh,
+              signedCards: m.isNew || context.fresh || !m.signed ? 0 : 3,
+              lastSyncAt: null,
+              self: m === self,
+            }),
+          ),
         }),
       ),
     setAccess: ({ userId, access }) =>
@@ -426,6 +479,64 @@ export function createMockManagement(context: Context): Management {
           );
         member.roles = access.roles;
         member.managerId = access.managerId;
+        return ok(null);
+      }),
+    getSetup: () =>
+      allowed('hr', () =>
+        ok({
+          company: configured,
+          ownProfile: self.person.registration !== '',
+          ownSchedule: !self.tracksTime || self.schedule !== null,
+          people: !context.fresh || members.some((m) => m.isNew),
+        }),
+      ),
+    getCompany: () =>
+      allowed('hr', () => ok({ company, configured, signedCards: context.fresh ? 0 : 12 })),
+    saveCompany: (input) =>
+      allowed('hr', () => {
+        company = input;
+        configured = true;
+        return ok(null);
+      }),
+    createPerson: (input) =>
+      allowed('hr', () => {
+        if (members.some((m) => m.username === input.username))
+          return fail('VALIDATION', `Já existe uma pessoa com o usuário ${input.username}.`);
+        const { name, registration, jobTitle, department } = input;
+        members.push({
+          person: { id: uuid(100 + members.length), name, registration, jobTitle, department },
+          roles: input.roles,
+          managerId: input.managerId,
+          entries: [],
+          adjustments: [],
+          signed: false,
+          username: input.username,
+          active: true,
+          tracksTime: input.tracksTime,
+          admissionDate: input.admissionDate,
+          trackingStartDate: input.trackingStartDate,
+          schedule: input.tracksTime ? input.schedule : null,
+          isNew: true,
+        });
+        return ok({ username: input.username, password: mockPassword() });
+      }),
+    updatePerson: ({ userId, profile }) =>
+      changing(userId, (m) => {
+        const { admissionDate, trackingStartDate, ...person } = profile;
+        m.person = { ...m.person, ...person };
+        Object.assign(m, { admissionDate, trackingStartDate });
+        return ok(null);
+      }),
+    setSchedule: ({ userId, schedule }) =>
+      changing(userId, (m) => {
+        m.schedule = schedule;
+        return ok(null);
+      }),
+    resetPassword: ({ userId }) =>
+      changing(userId, (m) => ok({ username: m.username, password: mockPassword() })),
+    setStatus: ({ userId, status }) =>
+      changing(userId, (m) => {
+        m.active = status === 'active';
         return ok(null);
       }),
   };

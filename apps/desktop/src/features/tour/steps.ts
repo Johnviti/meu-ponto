@@ -214,16 +214,26 @@ const HR_ONLY: TourStep[] = [
     text: 'Relógio do computador alterado, marcação repetida ou enviada com muito atraso. Aviso não é prova: fale com a pessoa antes de anular.',
     target: 'suspicious',
   },
-  open(
-    '/rh/acessos',
-    'os Acessos',
-    'É onde se define quem é gestor e quem é do RH. Clique no menu.',
-  ),
+  open('/rh/acessos', 'as Pessoas', 'É onde você cadastra quem usa o Meu Ponto. Clique no menu.'),
+  {
+    path: '/rh/acessos',
+    title: 'Cadastre uma pessoa',
+    text: 'O cadastro cria a conta e mostra a senha inicial uma única vez. Entregue só a essa pessoa: no primeiro acesso ela cria a própria senha.',
+    target: 'staff-new',
+    otherwise: 'staff',
+  },
   {
     path: '/rh/acessos',
     title: 'Papéis e equipes',
-    text: 'Em "Editar" você escolhe os papéis de cada um e a quem a pessoa responde. Quem não tem gestor é atendido pelo RH.',
+    text: 'Nesta lista você muda os dados, a jornada, os papéis de cada um e a quem a pessoa responde. Quem não tem gestor é atendido pelo RH.',
     target: 'staff',
+  },
+  open('/rh/empresa', 'a Empresa', 'A última tela só do RH. Clique no menu.'),
+  {
+    path: '/rh/empresa',
+    title: 'Os dados do cartão',
+    text: 'Nome, CNPJ e endereço saem em todos os cartões. Aqui também se escolhe o dia em que o período fecha.',
+    target: 'company',
   },
 ];
 

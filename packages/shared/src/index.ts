@@ -7,3 +7,4 @@ export * from './rules/journey.js';
 export * from './rules/period.js';
 export * from './rules/day.js';
 export * from './rules/report.js';
+export * from './rules/cnpj.js';

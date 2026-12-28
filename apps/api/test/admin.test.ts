@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMonthlyReport, type PullResponse } from '@meuponto/shared';
@@ -447,6 +447,44 @@ describe('contas', () => {
     await expect(
       cli('user:set-clock', ['--username', s.username, '--clock', 'no']),
     ).rejects.toThrow('já tem registros');
+  });
+});
+
+describe('setup:hr', () => {
+  it('grava a senha só no arquivo e não cria a segunda conta', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'meu-ponto-setup-'));
+    const own = await startApi();
+    try {
+      const run = async (username: string, file: string) => {
+        const lines: string[] = [];
+        const out = createOutput({ log: (l: string) => lines.push(l), table: () => {} });
+        await commands['setup:hr']!.run(
+          { db: own.db, config: own.config, out, confirm: async () => false },
+          ['--name', 'Primeira RH', '--username', username, '--password-file', join(dir, file)],
+        );
+        return lines.join('\n');
+      };
+      const text = await run('primeira.rh', 'acesso.txt');
+      const saved = readFileSync(join(dir, 'acesso.txt'), 'utf8');
+      const password = /^Senha inicial: (\S+)$/m.exec(saved)![1]!;
+      expect(saved).toContain('Usuário: primeira.rh');
+      expect(text).not.toContain(password);
+      const login = await own.login('primeira.rh', randomUUID(), password).expect(403);
+      expect(login.body.code).toBe('PASSWORD_CHANGE_REQUIRED');
+      const users = await own.db.query(
+        `select tracks_time, registration, array(select role from user_roles r
+           where r.user_id = u.id order by role) as roles from users u`,
+      );
+      expect(users).toEqual([{ tracks_time: true, registration: '', roles: ['hr', 'manager'] }]);
+
+      await expect(run('segunda.rh', 'acesso.txt')).rejects.toThrow('já existe');
+      expect(readFileSync(join(dir, 'acesso.txt'), 'utf8')).toBe(saved);
+      await expect(run('segunda.rh', 'outro.txt')).rejects.toThrow('já é do RH');
+      expect(existsSync(join(dir, 'outro.txt'))).toBe(false);
+    } finally {
+      await own.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

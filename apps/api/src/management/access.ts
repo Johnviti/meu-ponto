@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import type { ManagementScope, Role } from '@meuponto/shared';
 import type { Request } from 'express';
-import type { Actor } from '../admin/operations.js';
+import { hasRecords, type Actor } from '../admin/operations.js';
 import type { AuthContext } from '../auth/auth.service.js';
 import { ApiException } from '../common/errors.js';
 import { NotFoundError } from '../config.js';
@@ -78,18 +78,25 @@ export async function assertVisible(q: Queryable, viewer: Viewer, userId: string
   if (!person) throw new NotFoundError('Registro não encontrado ou fora da sua equipe.');
 }
 
-/** Confere tudo de novo dentro da transação: papel e equipe podem ter mudado desde o guard. */
-export const actorOf = (viewer: Viewer): Actor => ({
+/**
+ * Confere tudo de novo dentro da transação: papel e equipe podem ter mudado desde o guard.
+ * ownSetup: a primeira pessoa do RH não tem quem a cadastre, então pode completar o próprio cadastro
+ * enquanto não registrou nada.
+ */
+export const actorOf = (viewer: Viewer, { ownSetup = false } = {}): Actor => ({
   by: viewer.name,
   byId: viewer.userId,
   authorize: async (tx, userId) => {
     if (!(await findViewer(tx, viewer.userId, viewer.scope))) throw forbidden();
-    if (userId === viewer.userId)
+    if (userId === null) return;
+    if (userId === viewer.userId) {
+      if (ownSetup && !(await hasRecords(tx, userId))) return;
       throw new ApiException(
         403,
         'OWN_RECORD',
-        'Ninguém decide sobre o próprio ponto nem o próprio acesso. Peça a outra pessoa.',
+        'Ninguém decide sobre o próprio ponto, o próprio cadastro nem o próprio acesso. Peça a outra pessoa.',
       );
+    }
     await assertVisible(tx, viewer, userId);
   },
 });

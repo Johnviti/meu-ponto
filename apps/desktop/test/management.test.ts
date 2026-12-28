@@ -69,7 +69,11 @@ describe('visões de gestor e RH', () => {
             roles: [],
             managerId: null,
             tracksTime: true,
+            admissionDate: '2026-01-05',
+            trackingStartDate: '2026-01-05',
             schedule: null,
+            hasRecords: false,
+            signedCards: 0,
             lastSyncAt: null,
             self: false,
           },
@@ -122,6 +126,48 @@ describe('visões de gestor e RH', () => {
     const waiting = h.core.management.pending();
     h.core.session.logout();
     await expect(waiting).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+});
+
+describe('cadastro pelo RH', () => {
+  const SCHEDULE = {
+    effectiveFrom: '2026-12-16',
+    workDays: [1, 2, 3, 4, 5],
+    expectedStart: '08:00',
+    expectedBreakStart: '12:00',
+    expectedBreakEnd: '13:00',
+    expectedEnd: '17:00',
+  };
+
+  it('mudar a própria jornada chega a este computador sem esperar a próxima sincronização', async () => {
+    h.server.management[`POST hr/staff/${ANA}/schedule`] = { body: { ok: true } };
+    const config = h.server.configs[ANA]!;
+    config.schedules = [{ ...config.schedules[0]!, expectedStart: '09:00' }];
+    await h.core.management.setSchedule({ userId: ANA, schedule: SCHEDULE });
+    await h.idle();
+    expect(h.core.store.getConfig(ANA)!.schedules[0]!.expectedStart).toBe('09:00');
+  });
+
+  it('a senha inicial volta para a tela e não fica no computador', async () => {
+    const password = 'k7mpx-3wqrt';
+    h.server.management[`POST hr/staff/${ANA}/password`] = { body: { username: 'ana', password } };
+    expect(await h.core.management.resetPassword({ userId: ANA })).toEqual({
+      username: 'ana',
+      password,
+    });
+    h.close();
+    expect(readFileSync(h.dbPath).includes(password)).toBe(false);
+    h.open();
+  });
+
+  it('horários fora de ordem e CNPJ errado nem saem do aplicativo', () => {
+    const schedule = { ...SCHEDULE, expectedEnd: '07:00' };
+    expect(managementInputs.setSchedule.safeParse({ userId: ANA, schedule }).success).toBe(false);
+    const company = { name: 'Empresa', address: 'Rua, 100', closingDay: 15 };
+    const parse = (document: string) =>
+      managementInputs.saveCompany.safeParse({ ...company, document });
+    expect(parse('11.222.333/0001-82').success).toBe(false);
+    expect(parse('11222333000181').data?.document).toBe('11.222.333/0001-81');
   });
 });
 

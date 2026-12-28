@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import {
   dateSchema,
@@ -24,6 +26,7 @@ import {
   addExceptions,
   addSchedule,
   countSignedReports,
+  createFirstHr,
   createUser,
   findUser,
   leaveDays,
@@ -57,6 +60,11 @@ import {
 } from './seed.js';
 
 export const HELP = `Uso: pnpm --filter @meuponto/api admin <comando> [opções]
+
+Primeira pessoa do RH
+  setup:hr             --name --username [--password-file <arquivo novo>]
+                       conta de RH e gestão; ela cadastra a empresa e as pessoas pelo aplicativo.
+                       Com --password-file, a senha inicial vai só para o arquivo
 
 Empresa e colaboradores
   company:set          [--name] [--document] [--address] [--closing-day 15] [--yes]
@@ -99,6 +107,19 @@ Desenvolvimento
 O usuário é nome.sobrenome, sem acento. A senha inicial é gerada e mostrada uma vez só; no primeiro
 acesso o aplicativo pede que a pessoa crie a dela.
 Com PGlite (sem DATABASE_URL), encerre a API antes de usar a CLI.`;
+
+/** Recusa um arquivo que já existe, para não apagar outra senha. */
+function createPrivateFile(file: string, content: string): void {
+  try {
+    writeFileSync(file, content, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    throw new SetupError(
+      (error as NodeJS.ErrnoException).code === 'EEXIST'
+        ? `O arquivo ${file} já existe. Escolha outro nome.`
+        : `Não foi possível criar o arquivo ${file}.`,
+    );
+  }
+}
 
 const text = z.string().trim().min(1);
 const minutes = z
@@ -229,6 +250,30 @@ const deviceStatus = (status: 'primary' | 'blocked', done: string) =>
   });
 
 export const commands: Record<string, Command> = {
+  'setup:hr': command(
+    {},
+    { name: text, username, passwordFile: text.optional() },
+    async ({ db, config, out }, { name, username, passwordFile }) => {
+      const password = generatePassword();
+      const file = passwordFile && resolve(passwordFile);
+      const content = `Usuário: ${username}\nSenha inicial: ${password}\n`;
+      // Antes da conta: se não der para gravar, não fica uma conta com a senha perdida.
+      if (file) createPrivateFile(file, content);
+      try {
+        await createFirstHr(db, { name, username }, password, localToday(config.now(), []));
+      } catch (error) {
+        if (file) rmSync(file);
+        throw error;
+      }
+      out.line(`Conta criada: ${name}, gestão e RH.`);
+      if (file) out.line(`Usuário e senha inicial gravados em ${file}. Apague depois de entregar.`);
+      else {
+        content.trim().split('\n').forEach(out.line);
+        out.line(PASSWORD_HINT);
+      }
+      out.line('A empresa, as pessoas e as jornadas são cadastradas por ela no aplicativo, em RH.');
+    },
+  ),
   'company:set': command(
     {},
     {
