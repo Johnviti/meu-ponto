@@ -66,8 +66,11 @@ function start(): void {
         platform: process.platform,
         appVersion: app.getVersion(),
       },
-      defaultApiUrl:
-        process.env['MEUPONTO_API_URL'] || __DEFAULT_API_URL__ || 'http://localhost:3333',
+      // No aplicativo instalado, só vale o endereço gravado no instalador.
+      apiUrl:
+        (!app.isPackaged && process.env['MEUPONTO_API_URL']) ||
+        __DEFAULT_API_URL__ ||
+        'http://localhost:3333',
     });
   } catch (error) {
     fail(error);

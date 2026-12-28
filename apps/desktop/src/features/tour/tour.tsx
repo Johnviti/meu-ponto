@@ -31,7 +31,7 @@ export function Tour({ view, onClose }: { view: ViewKey; onClose: () => void }) 
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
-  const [layout, setLayout] = useState<Layout>({ spot: null, card: null });
+  const [layout, setLayout] = useState<Layout>({ step: null, spot: null, card: null });
   const titleId = useId();
   const textId = useId();
 
@@ -43,7 +43,11 @@ export function Tour({ view, onClose }: { view: ViewKey; onClose: () => void }) 
   useEffect(() => primary.current?.focus(), [index]);
   useEffect(() => follow(step, card, setLayout), [step]);
 
+  // Enquanto a tela do passo carrega, avançar pularia o que ela ainda vai mostrar.
+  const ready = layout.step === step && layout.card !== null;
+
   const advance = () => {
+    if (!ready) return;
     if (last) return onClose();
     const element = step.click ? targetOf(step) : null;
     element?.click();
@@ -104,6 +108,7 @@ export function Tour({ view, onClose }: { view: ViewKey; onClose: () => void }) 
       )}
       <div
         ref={card}
+        aria-busy={!ready}
         style={layout.card ?? undefined}
         className={cn(
           'absolute max-h-[calc(100vh-32px)] overflow-y-auto rounded-card bg-white p-5 shadow-[0_8px_40px_rgb(18_23_45/0.35)] ring-1 ring-line transition-opacity',
@@ -156,6 +161,8 @@ export function Tour({ view, onClose }: { view: ViewKey; onClose: () => void }) 
 }
 
 interface Layout {
+  /** O passo para o qual isto foi calculado; o cartão fica onde estava até o próximo ficar pronto. */
+  step: TourStep | null;
   spot: Box | null;
   card: { top: number; left: number } | null;
 }
@@ -190,8 +197,8 @@ function follow(
     }
     const waiting = !spot && !!step.target && performance.now() - started < PATIENCE_MS;
     const size = { width: card.current.offsetWidth, height: card.current.offsetHeight };
-    const layout = { spot, card: waiting ? null : place(spot, size, view) };
-    const key = JSON.stringify(layout);
+    const layout = { step, spot, card: waiting ? null : place(spot, size, view) };
+    const key = JSON.stringify([layout.spot, layout.card]);
     if (key === last) return;
     last = key;
     onChange(layout);

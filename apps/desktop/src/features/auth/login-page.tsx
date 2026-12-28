@@ -5,7 +5,6 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { SlowHint } from '@/components/ui/slow-hint';
-import { ServerAddress } from '@/features/settings/server-address';
 import { useAction } from '@/hooks/use-action';
 import { useSessionQuery } from '@/hooks/use-session';
 
@@ -83,13 +82,6 @@ export function LoginPage() {
             {busy && <SlowHint />}
           </form>
         </div>
-        {/* Sem isto, um endereço errado deixaria o colaborador trancado para fora das preferências. */}
-        <details className="w-full max-w-sm text-[13px]">
-          <summary className="font-semibold text-brand">Configurar servidor</summary>
-          <div className="mt-3 rounded-card bg-white p-5 shadow-card">
-            <ServerAddress />
-          </div>
-        </details>
       </div>
     </main>
   );

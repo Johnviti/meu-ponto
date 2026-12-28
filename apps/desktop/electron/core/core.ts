@@ -14,6 +14,7 @@ import { dueReminders, type Reminder } from './reminders';
 import { PersonalBackup } from './personal-backup';
 import { ReportService } from './reports';
 import { SessionService, type Vault } from './session';
+import { normalizeApiUrl } from './server-url';
 import { SettingsService } from './settings';
 import { Store } from './store';
 import { SyncService } from './sync';
@@ -26,7 +27,8 @@ export interface CoreOptions {
   vault: Vault;
   isOnline: () => boolean;
   device: Omit<DeviceInfo, 'id'>;
-  defaultApiUrl: string;
+  /** Vem do instalador; quem usa o aplicativo não muda. */
+  apiUrl: string;
   migrations?: readonly Migration[];
   random?: () => number;
 }
@@ -60,10 +62,11 @@ export function createCore(options: CoreOptions) {
     databaseRecovery || recoveredCount > 0
       ? { damagedPath: null, restoredFrom: null, ...databaseRecovery, recoveredCount }
       : null;
-  const settings = new SettingsService(store, options.defaultApiUrl);
+  const apiUrl = normalizeApiUrl(options.apiUrl);
+  const settings = new SettingsService(store);
   const api = new ApiClient(options.fetch);
   const guard = new ClockGuard(clock);
-  const session = new SessionService(store, api, settings, options.vault, options.device);
+  const session = new SessionService(store, api, apiUrl, options.vault, options.device);
   const sync = new SyncService(
     store,
     api,
@@ -118,12 +121,7 @@ export function createCore(options: CoreOptions) {
     sync,
     settings: {
       get: () => settings.get(),
-      update: (input: Parameters<SettingsService['update']>[0]) => {
-        const before = settings.get();
-        const after = settings.update(input);
-        if (after.apiUrl !== before.apiUrl) session.detach();
-        return after;
-      },
+      update: (input: Parameters<SettingsService['update']>[0]) => settings.update(input),
     },
     reports: {
       list: () => reports.list(),
@@ -166,7 +164,7 @@ export function createCore(options: CoreOptions) {
     async wake(): Promise<void> {
       if (clock.monotonic() - lastWake < WAKE_GAP_MS) return;
       lastWake = clock.monotonic();
-      await api.request(`${settings.get().apiUrl}/health`, { schema: z.unknown() }).catch(() => {});
+      await api.request(`${apiUrl}/health`, { schema: z.unknown() }).catch(() => {});
     },
     /** A cópia de quem está usando o app. */
     localBackup: {

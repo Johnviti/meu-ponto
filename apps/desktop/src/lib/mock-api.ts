@@ -303,7 +303,6 @@ export function createMockApi(): MeuPontoApi {
   };
   let session: Session | null = flags.has('login') ? null : signedIn;
   let settings: Settings = {
-    apiUrl: 'https://ponto.example.com',
     startWithWindows: true,
     closeToTray: true,
     notificationsEnabled: true,

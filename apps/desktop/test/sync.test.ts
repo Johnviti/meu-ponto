@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ANA, BIA, entryOf, Harness, PASSWORD, payloads } from './helpers';
+import { normalizeApiUrl } from '../electron/core/server-url';
+import { settingsUpdateSchema } from '../electron/core/settings';
 
 async function ready(local?: string) {
   const h = new Harness(local);
@@ -246,22 +248,39 @@ describe('sessão', () => {
     expect(h.core.store.entries(ANA)).toHaveLength(1);
   });
 
-  it('trocar o servidor não leva o token junto', async () => {
+  it('um instalador com outro servidor não leva o token junto', async () => {
     const h = await ready();
-    expect(() => h.core.settings.update({ apiUrl: 'http://outro.exemplo.com' })).toThrow(
-      'https://',
-    );
-    h.core.settings.update({ apiUrl: 'https://outro.exemplo.com/' });
+    h.apiUrl = 'https://outro.exemplo.com/';
+    h.reopen();
     expect(h.core.session.view()).toMatchObject({ needsReauth: true });
     h.core.journey.punch('clock_in');
     await h.idle();
-    h.reopen();
     await h.core.sync.request();
     const leaked = h.server.requests.filter(
       (r) => r.url.startsWith('https://outro') && r.authorization,
     );
     expect(leaked).toEqual([]);
     expect(h.core.sync.state().pendingCount).toBe(1);
+  });
+
+  it('quem usa o aplicativo não muda o servidor', async () => {
+    const h = await ready();
+    expect(settingsUpdateSchema.safeParse({ apiUrl: 'https://outro.exemplo.com' }).success).toBe(
+      false,
+    );
+    // Gravado por uma versão anterior: é ignorado, sem perder as outras preferências.
+    h.core.store.setPreference('apiUrl', 'https://outro.exemplo.com');
+    h.core.settings.update({ reminderMinutes: 15 });
+    h.reopen();
+    expect(h.core.settings.get()).toMatchObject({ reminderMinutes: 15 });
+    expect(h.core.settings.get()).not.toHaveProperty('apiUrl');
+    await h.core.sync.request();
+    expect(h.server.requests.some((r) => r.url.includes('outro'))).toBe(false);
+  });
+
+  it('o endereço do instalador precisa ser https', () => {
+    expect(() => normalizeApiUrl('http://outro.exemplo.com')).toThrow('https://');
+    expect(normalizeApiUrl('https://outro.exemplo.com/')).toBe('https://outro.exemplo.com');
   });
 
   it('sem cofre do sistema os tokens não vão para o disco', async () => {

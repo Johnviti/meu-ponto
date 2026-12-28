@@ -248,6 +248,7 @@ export class Harness {
   readonly clock: FakeClock;
   readonly server: FakeServer;
   vaultAvailable = true;
+  apiUrl = 'https://api.exemplo.com';
   networkUp = true;
   core!: Core;
 
@@ -273,7 +274,7 @@ export class Harness {
       },
       isOnline: () => this.networkUp,
       device: { name: 'PC-TESTE', platform: 'win32', appVersion: '0.1.0' },
-      defaultApiUrl: 'https://api.exemplo.com',
+      apiUrl: this.apiUrl,
       random: () => 1,
       ...overrides,
     });

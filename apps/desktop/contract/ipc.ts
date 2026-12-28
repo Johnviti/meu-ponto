@@ -149,7 +149,6 @@ export interface ReportDetail extends PeriodView {
 }
 
 export interface Settings {
-  apiUrl: string;
   startWithWindows: boolean;
   /** true: fechar a janela mantém o app na bandeja. */
   closeToTray: boolean;

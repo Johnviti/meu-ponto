@@ -11,7 +11,6 @@ import type { Session } from '../../contract/ipc';
 import { ApiError, type ApiClient } from './api-client';
 import { AppFailure } from './errors';
 import { createVerifier } from './password';
-import type { SettingsService } from './settings';
 import type { Store } from './store';
 
 /** Cofre do sistema (safeStorage). Indisponível => tokens só em memória. */
@@ -44,7 +43,7 @@ export class SessionService {
   constructor(
     private readonly store: Store,
     private readonly api: ApiClient,
-    private readonly settings: SettingsService,
+    private readonly apiUrl: string,
     private readonly vault: Vault,
     private readonly device: Omit<DeviceInfo, 'id'>,
   ) {
@@ -59,7 +58,7 @@ export class SessionService {
     if (!row) return null;
     let tokens: Tokens | null = null;
     // Um token só pode ir para o servidor que o emitiu.
-    if (row.tokens && row.apiUrl === this.settings.get().apiUrl) {
+    if (row.tokens && row.apiUrl === this.apiUrl) {
       try {
         tokens = tokensSchema.parse(JSON.parse(this.vault.decrypt(row.tokens)));
       } catch {
@@ -114,7 +113,7 @@ export class SessionService {
     email: string;
     password: string;
   }): Promise<Session> {
-    const { apiUrl } = this.settings.get();
+    const { apiUrl } = this;
     const response = await this.api
       .request(`${apiUrl}/auth/login`, {
         body: { email, password, device: { id: this.deviceId, ...this.device } },
@@ -143,10 +142,6 @@ export class SessionService {
           ? new AppFailure('OFFLINE', 'Não foi possível baixar seus dados. Tente de novo.')
           : error;
       }
-    }
-    if (this.settings.get().apiUrl !== apiUrl) {
-      this.revoke(session);
-      throw new AppFailure('VALIDATION', 'O servidor mudou durante a entrada. Tente de novo.');
     }
 
     const previous = this.active;
@@ -183,22 +178,6 @@ export class SessionService {
         timeoutMs: 5_000,
       })
       .catch(() => {});
-  }
-
-  /** O endereço do servidor mudou: a sessão segue para marcar ponto, mas sem token algum. */
-  detach(): void {
-    if (!this.active) return;
-    const previous = this.active;
-    this.active = {
-      userId: previous.userId,
-      apiUrl: previous.apiUrl,
-      deviceStatus: previous.deviceStatus,
-      tokens: null,
-      needsReauth: true,
-    };
-    this.persist(this.active);
-    this.revoke(previous);
-    this.onChange();
   }
 
   /** Chamada autenticada; em 401 renova o token uma única vez. */

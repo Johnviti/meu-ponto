@@ -157,8 +157,8 @@ const switchTo = async (email) => {
 /** Percorre o tour inteiro só com o Enter e devolve os títulos dos passos. */
 const walkTour = async (first) => {
   const tour = page.locator('dialog', { has: page.getByRole('progressbar', { name: /tour/i }) });
-  // O cartão só ganha posição quando o passo encontrou o que destacar.
-  const title = tour.locator('div[style*="left"] h2');
+  // O cartão fica ocupado enquanto a tela do passo carrega.
+  const title = tour.locator('[aria-busy="false"] h2');
   await title.filter({ hasText: first }).waitFor();
   const seen = [];
   while (await tour.count()) {
@@ -185,6 +185,12 @@ try {
 
   await launch();
   await until('servidor acordado antes do login', async () => woken > 0);
+  assert.equal(
+    await page.getByText(/servidor/i).count(),
+    0,
+    'o endereço não é assunto de quem usa',
+  );
+  await assert.rejects(call('settings.update', { apiUrl: 'https://outro.exemplo.com' }));
   await signIn(demo.email);
   await page.getByRole('heading', { name: 'Boas-vindas ao Meu Ponto' }).waitFor();
   assert.ok(

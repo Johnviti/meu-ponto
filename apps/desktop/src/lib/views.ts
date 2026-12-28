@@ -69,7 +69,7 @@ export const VIEWS: View[] = [
         label: 'Preferências',
         icon: Settings,
         title: 'Preferências',
-        subtitle: 'Aplicativo, servidor e conta',
+        subtitle: 'Aplicativo e conta',
       },
     ],
   },

@@ -12,7 +12,7 @@ import type { Clock, ClockGuard } from './clock';
 import { AppFailure } from './errors';
 import { formatDate, formatDateTime } from './format';
 import type { ActiveSession, SessionService } from './session';
-import { isLocalServer } from './settings';
+import { isLocalServer } from './server-url';
 import type { QueueItem, Store } from './store';
 
 const BASE_DELAY_MS = 30_000;

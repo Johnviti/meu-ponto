@@ -13,7 +13,6 @@ import { useQuery } from '@/hooks/use-query';
 import { useSession } from '@/hooks/use-session';
 import { useSyncState } from '@/hooks/use-sync-state';
 import { plural } from '@/lib/format';
-import { ServerAddress } from './server-address';
 import { useSettings } from './use-settings';
 
 const REMINDER_OPTIONS = [0, 5, 10, 15, 30];
@@ -84,15 +83,9 @@ export function SettingsPage() {
             )}
           </Field>
         </Card>
-        <Card>
-          <CardTitle>Servidor</CardTitle>
-          <ServerAddress />
-        </Card>
-      </div>
-      <div className="space-y-4">
-        <AccountCard />
         <TourCard />
       </div>
+      <AccountCard />
     </div>
   );
 }
