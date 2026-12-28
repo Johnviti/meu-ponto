@@ -35,6 +35,7 @@ export function Sidebar({ user, roles }: { user: UserProfile; roles: Role[] }) {
       {views.length > 1 && (
         <nav
           aria-label="Trocar de visão"
+          data-tour="views"
           className="mb-3 flex shrink-0 flex-col gap-1 rounded-[16px] bg-canvas p-1 min-[1160px]:mb-5"
         >
           {views.map(({ key, label, icon: Icon, pages }) => {
@@ -71,6 +72,7 @@ export function Sidebar({ user, roles }: { user: UserProfile; roles: Role[] }) {
             <Link
               key={to}
               to={to}
+              data-tour={`nav:${to}`}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 views.length > 1 ? 'gap-0.5 py-1' : 'gap-1 py-2.5',

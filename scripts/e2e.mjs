@@ -154,6 +154,26 @@ const switchTo = async (email) => {
   await page.reload();
   await signIn(email);
 };
+/** Percorre o tour inteiro só com o Enter e devolve os títulos dos passos. */
+const walkTour = async (first) => {
+  const tour = page.locator('dialog', { has: page.getByRole('progressbar', { name: /tour/i }) });
+  // O cartão só ganha posição quando o passo encontrou o que destacar.
+  const title = tour.locator('div[style*="left"] h2');
+  await title.filter({ hasText: first }).waitFor();
+  const seen = [];
+  while (await tour.count()) {
+    const current = await title.textContent();
+    assert.notEqual(current, seen.at(-1), `tour parado em ${current}`);
+    seen.push(current);
+    await page.keyboard.press('Enter');
+    await until(
+      'próximo passo do tour',
+      async () =>
+        !(await tour.count()) || ((await title.count()) && (await title.textContent()) !== current),
+    );
+  }
+  return seen;
+};
 const button = (name) => page.getByRole('button', { name, exact: true });
 const shot = (name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
 
@@ -166,6 +186,16 @@ try {
   await launch();
   await until('servidor acordado antes do login', async () => woken > 0);
   await signIn(demo.email);
+  await page.getByRole('heading', { name: 'Boas-vindas ao Meu Ponto' }).waitFor();
+  assert.ok(
+    await page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth)),
+  );
+  await shot('real-boas-vindas');
+  const steps = await walkTour('Boas-vindas ao Meu Ponto');
+  assert.ok(steps.includes('Confira e assine') && steps.at(-1) === 'Pronto, você conhece tudo');
+  assert.equal((await call('clock.getDashboard')).today.entries.length, 0);
+  step(`tour do primeiro acesso: ${steps.length} passos, nenhuma marcação criada`);
+  await page.getByRole('link', { name: 'Início' }).click();
   await button('Iniciar expediente').waitFor({ timeout: 20_000 });
   await shot('real-inicio');
   step('login e jornada carregada');
@@ -340,6 +370,8 @@ try {
 
   await switchTo('gestor@meuponto.test');
   await page.getByRole('link', { name: /Minha equipe/ }).click();
+  assert.ok((await walkTour('Esta é a sua equipe')).includes('O cartão de cada pessoa'));
+  await page.getByRole('link', { name: 'Equipe', exact: true }).click();
   await page.getByRole('row', { name: /Marina/ }).waitFor();
   await shot('real-equipe');
   await page.getByRole('link', { name: /^Solicitações/ }).click();
@@ -367,6 +399,7 @@ try {
 
   await switchTo('rh@meuponto.test');
   await page.getByRole('link', { name: /^RH/ }).click();
+  assert.ok((await walkTour('Esta é a visão do RH')).includes('Papéis e equipes'));
   await page.getByRole('link', { name: 'Acessos' }).click();
   await page.getByRole('button', { name: /Editar acesso de Marina/ }).click();
   await page.getByLabel('Responde a').selectOption('');

@@ -86,6 +86,7 @@ function Row({ item, timezone }: { item: ReportListItem; timezone: string }) {
       <td className="py-4 pr-4 text-right">
         <Link
           to={`/cartoes/${period.reference}`}
+          data-tour={toSign ? 'card-sign' : 'card-open'}
           aria-label={`${toSign ? 'Conferir e assinar' : 'Abrir'} cartão de ${formatReference(period.reference)}`}
           className={buttonVariants({ size: 'sm', variant: toSign ? 'primary' : 'outline' })}
         >

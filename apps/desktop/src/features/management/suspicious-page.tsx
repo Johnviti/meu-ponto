@@ -44,7 +44,7 @@ function Period(props: { reference: string; current: string; goTo: (months: numb
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
       {data && visible.length === 0 && (
-        <Card>
+        <Card data-tour="suspicious">
           <Empty title="Nada para conferir">
             Aparecem aqui marcações com relógio suspeito, repetidas em dois computadores ou enviadas
             com mais de um dia de atraso.
@@ -53,7 +53,7 @@ function Period(props: { reference: string; current: string; goTo: (months: numb
       )}
       {visible.length > 0 && (
         <>
-          <Card className="p-3">
+          <Card data-tour="suspicious" className="p-3">
             <ul className="divide-y divide-line">
               {visible.map((item) => (
                 <Row key={item.id} item={item} onVoid={() => setVoiding(item)} />

@@ -14,7 +14,7 @@ export function BankCard({ dashboard }: { dashboard: Dashboard }) {
   const overtime = days.reduce((sum, day) => sum + overtimeOf(day), 0);
   const moved = bank.creditMinutes + debit > 0;
   return (
-    <Card className="flex flex-col">
+    <Card data-tour="bank" className="flex flex-col">
       <CardTitle>Banco de horas</CardTitle>
       <p
         className={cn(

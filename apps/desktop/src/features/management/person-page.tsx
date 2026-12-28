@@ -73,7 +73,7 @@ function Summary({ card }: { card: PersonCard }) {
   const toFix = report.days.filter((d) => d.status === 'inconsistent');
   const waiting = report.days.flatMap((d) => d.adjustments).filter((a) => a.status === 'pending');
   return (
-    <Card className="space-y-4">
+    <Card data-tour="person-summary" className="space-y-4">
       <PersonCell person={person} />
       <div className="flex flex-wrap items-center gap-2">
         <Seal label={CARD_STATUS_LABELS[status]} />

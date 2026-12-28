@@ -18,7 +18,7 @@ export function BackupCard({ timezone }: { timezone: string }) {
   useEffect(() => window.meuPonto.events.onSyncState(() => void reload()), [reload]);
 
   return (
-    <Card>
+    <Card data-tour="backup">
       <CardTitle
         aside={
           <Button

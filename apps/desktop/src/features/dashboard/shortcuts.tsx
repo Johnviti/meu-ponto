@@ -19,7 +19,7 @@ import { plural } from '@/lib/format';
 /** O que depende do colaborador: um cartão e um dia por vez, do mais antigo ao mais novo. */
 export function Shortcuts({ dashboard }: { dashboard: Dashboard }) {
   return (
-    <div className="grid grid-cols-3 gap-4">
+    <div data-tour="shortcuts" className="grid grid-cols-3 gap-4">
       <SignShortcut dashboard={dashboard} />
       <FixShortcut dashboard={dashboard} />
       <SyncShortcut />

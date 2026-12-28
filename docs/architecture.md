@@ -102,3 +102,11 @@ continua guardada, o cartão passa a `outdated` e pede nova assinatura.
 
 É uma assinatura eletrônica simples (senha + hash), não ICP-Brasil. A validade como registro oficial (Portaria MTP
 671/2021) precisa de avaliação jurídica.
+
+## Tour do aplicativo
+
+Cada visão (Meu ponto, Minha equipe, RH) tem um tour que abre na primeira vez em que a pessoa entra nela e pode ser revisto
+em Preferências. Os passos ficam em `apps/desktop/src/features/tour/steps.ts` e apontam para atributos `data-tour` das
+telas; o teste `tour.test.ts` falha se uma página do menu ficar sem passo ou se um destaque deixar de existir. O tour é um
+`<dialog>` modal: enquanto está aberto, o aplicativo por baixo fica inerte e nada pode ser registrado sem querer. Quais tours
+cada pessoa já viu fica só no `localStorage` do computador.

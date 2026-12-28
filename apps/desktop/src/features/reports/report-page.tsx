@@ -49,7 +49,7 @@ function Report({ reference }: { reference: string }) {
       {!data && !error && <Loading label="Montando o cartão..." />}
       {data && (
         <div className="grid items-start gap-4 min-[1320px]:grid-cols-[minmax(0,1fr)_310px] min-[1320px]:grid-rows-[auto_1fr]">
-          <div className="space-y-3 min-[1320px]:col-start-2">
+          <div data-tour="report-status" className="space-y-3 min-[1320px]:col-start-2">
             {changed && needsSignature(data) && (
               <div aria-hidden className="min-[1320px]:hidden">
                 <ChangedNotice />
@@ -73,7 +73,11 @@ function Report({ reference }: { reference: string }) {
             <TimeCard detail={data} />
           </div>
           {needsSignature(data) && (
-            <div ref={signArea} className="sticky top-5 space-y-3 min-[1320px]:col-start-2">
+            <div
+              ref={signArea}
+              data-tour="report-sign"
+              className="sticky top-5 space-y-3 min-[1320px]:col-start-2"
+            >
               <div role="alert" className="empty:hidden">
                 {changed && <ChangedNotice />}
               </div>

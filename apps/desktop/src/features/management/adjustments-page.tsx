@@ -67,7 +67,7 @@ export function AdjustmentsPage({ scope }: { scope: ManagementScope }) {
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
       {data?.items.length === 0 && (
-        <Card>
+        <Card data-tour="requests">
           <Empty title={list === 'pending' ? 'Nada para decidir' : 'Nenhuma decisão ainda'}>
             {list === 'pending'
               ? 'Quando alguém pedir uma correção ou justificar um dia, o pedido aparece aqui.'
@@ -76,7 +76,7 @@ export function AdjustmentsPage({ scope }: { scope: ManagementScope }) {
         </Card>
       )}
       {!!data?.items.length && (
-        <ul className="grid gap-4 min-[1240px]:grid-cols-2">
+        <ul data-tour="requests" className="grid gap-4 min-[1240px]:grid-cols-2">
           {data.items.map((item) => (
             <li key={item.request.id}>
               <Request item={item} onDecide={(decision) => setDeciding({ item, decision })} />

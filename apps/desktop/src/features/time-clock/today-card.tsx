@@ -25,7 +25,7 @@ export function TodayCard({ dashboard }: { dashboard: Dashboard }) {
   const { reference } = periodForDate(today.date, period.report.company.closingDay);
 
   return (
-    <Card>
+    <Card data-tour="today">
       <CardTitle
         aside={
           <span className="tabular text-xs text-muted">{formatDayMonth(dashboard.workDate)}</span>

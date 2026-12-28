@@ -19,7 +19,10 @@ export function Topbar({ sync, children }: { sync: SyncState | null; children: R
     <header className="mx-auto flex w-full max-w-[1480px] shrink-0 items-center justify-between gap-4 px-6 pt-5 pb-3 print:hidden">
       {children}
       {sync && (
-        <div className="flex items-center gap-2 text-[13px] font-semibold whitespace-nowrap">
+        <div
+          data-tour="connection"
+          className="flex items-center gap-2 text-[13px] font-semibold whitespace-nowrap"
+        >
           <span
             className={cn(
               'flex h-10 items-center gap-2 rounded-full bg-white px-4 shadow-card',

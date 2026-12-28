@@ -86,6 +86,7 @@ export function Tiles<K extends string>(props: {
     <div
       role="group"
       aria-label={props.label}
+      data-tour="tiles"
       className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3"
     >
       {props.tiles.map(({ key, label, count, hint, dot }) => {

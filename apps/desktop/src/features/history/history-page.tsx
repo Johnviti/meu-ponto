@@ -111,7 +111,7 @@ function History({ current, first }: { current: string; first: string }) {
           </div>
 
           {visible.length > 0 ? (
-            <div className="rounded-card bg-white p-3 shadow-card">
+            <div data-tour="history-days" className="rounded-card bg-white p-3 shadow-card">
               <DayListHeader />
               <ul className="divide-y divide-line">
                 {visible.map((day) => (

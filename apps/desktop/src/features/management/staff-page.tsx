@@ -40,7 +40,7 @@ export function StaffPage() {
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
       {data && (
-        <Card className="overflow-x-auto p-3">
+        <Card data-tour="staff" className="overflow-x-auto p-3">
           {visible.length === 0 ? (
             <Empty title="Ninguém encontrado">Mude a busca.</Empty>
           ) : (

@@ -66,6 +66,7 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
   return (
     <section
       aria-label="Marcação de ponto"
+      data-tour="punch"
       className="relative overflow-hidden rounded-card bg-linear-to-r from-lilac to-[#e6e8fd] p-6"
     >
       <DeskIllustration className="absolute right-4 bottom-0 h-[152px] w-auto min-[1160px]:h-[218px]" />

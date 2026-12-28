@@ -90,7 +90,7 @@ function PeriodCards(props: {
         />
       )}
       {data && (
-        <Card className="overflow-x-auto p-3">
+        <Card data-tour="cards-people" className="overflow-x-auto p-3">
           {visible.length === 0 ? (
             <Empty title={people.length ? 'Nenhum cartão encontrado' : 'Ninguém para acompanhar'}>
               {people.length

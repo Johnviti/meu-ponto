@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field, Select } from '@/components/ui/field';
 import { LoadError, Loading } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
+import { TourCard } from '@/features/tour/tour-card';
 import { useAction } from '@/hooks/use-action';
 import { useQuery } from '@/hooks/use-query';
 import { useSession } from '@/hooks/use-session';
@@ -36,7 +37,7 @@ export function SettingsPage() {
   return (
     <div className="grid items-start gap-4 min-[1060px]:grid-cols-2">
       <div className="space-y-4">
-        <Card>
+        <Card data-tour="settings-app">
           <CardTitle>Aplicativo</CardTitle>
           {error && (
             <Alert tone="danger" live>
@@ -88,7 +89,10 @@ export function SettingsPage() {
           <ServerAddress />
         </Card>
       </div>
-      <AccountCard />
+      <div className="space-y-4">
+        <AccountCard />
+        <TourCard />
+      </div>
     </div>
   );
 }

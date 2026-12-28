@@ -199,6 +199,7 @@ function Row(props: { person: OverviewPerson; scope: ManagementScope; timezone: 
       <td className="py-3 pr-3 text-right">
         <Link
           to={`${viewBase(scope)}/pessoas/${person.id}`}
+          data-tour="person-open"
           aria-label={`Ver cartão de ${person.name}`}
           className={buttonVariants({ size: 'sm', variant: 'outline' })}
         >

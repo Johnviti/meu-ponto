@@ -34,7 +34,7 @@ export function SyncPage() {
 
   return (
     <>
-      <Card>
+      <Card data-tour="sync-status">
         <CardTitle
           aside={
             <Button onClick={() => void syncNow()} loading={busy || sync?.running}>

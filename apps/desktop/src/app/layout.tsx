@@ -5,6 +5,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ReauthDialog } from '@/features/auth/reauth-dialog';
 import { UnsentBanner } from '@/features/sync/unsent-banner';
+import { TourProvider } from '@/features/tour/tour-provider';
 import { useTimezone } from '@/hooks/use-dashboard';
 import { useNow } from '@/hooks/use-now';
 import { useSession } from '@/hooks/use-session';
@@ -41,48 +42,50 @@ export function Layout() {
   }, [title, pathname]);
 
   return (
-    <div className="flex h-full print:block">
-      <Sidebar user={session.user} roles={session.roles} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar sync={sync}>
-          {to === '/' ? <Greeting /> : <Heading title={title} subtitle={subtitle} />}
-        </Topbar>
-        <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[1480px] space-y-4 px-6 pt-2 pb-6">
-            {sync && (
-              <UnsentBanner
-                sync={sync}
-                needsReauth={session.needsReauth}
-                onReauth={() => setReauth(true)}
-              />
-            )}
-            {session.needsReauth && !sync?.pendingCount && (
-              <Alert
-                tone="warning"
-                live
-                action={
-                  <Button size="sm" onClick={() => setReauth(true)}>
-                    Entrar novamente
-                  </Button>
-                }
-              >
-                <strong>Entre novamente para sincronizar.</strong> Você pode continuar marcando o
-                ponto: tudo fica salvo neste computador.
-              </Alert>
-            )}
-            {session.deviceStatus === 'secondary' && (
-              <Alert tone="primary">
-                Este não é o seu computador principal. As marcações feitas aqui valem normalmente,
-                mas evite marcar o mesmo horário nos dois.
-              </Alert>
-            )}
-            <ErrorBoundary key={pathname}>
-              <Outlet />
-            </ErrorBoundary>
-          </div>
-        </main>
+    <TourProvider online={sync?.online ?? false}>
+      <div className="flex h-full print:block">
+        <Sidebar user={session.user} roles={session.roles} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar sync={sync}>
+            {to === '/' ? <Greeting /> : <Heading title={title} subtitle={subtitle} />}
+          </Topbar>
+          <main ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-[1480px] space-y-4 px-6 pt-2 pb-6">
+              {sync && (
+                <UnsentBanner
+                  sync={sync}
+                  needsReauth={session.needsReauth}
+                  onReauth={() => setReauth(true)}
+                />
+              )}
+              {session.needsReauth && !sync?.pendingCount && (
+                <Alert
+                  tone="warning"
+                  live
+                  action={
+                    <Button size="sm" onClick={() => setReauth(true)}>
+                      Entrar novamente
+                    </Button>
+                  }
+                >
+                  <strong>Entre novamente para sincronizar.</strong> Você pode continuar marcando o
+                  ponto: tudo fica salvo neste computador.
+                </Alert>
+              )}
+              {session.deviceStatus === 'secondary' && (
+                <Alert tone="primary">
+                  Este não é o seu computador principal. As marcações feitas aqui valem normalmente,
+                  mas evite marcar o mesmo horário nos dois.
+                </Alert>
+              )}
+              <ErrorBoundary key={pathname}>
+                <Outlet />
+              </ErrorBoundary>
+            </div>
+          </main>
+        </div>
+        {reauth && <ReauthDialog onClose={() => setReauth(false)} />}
       </div>
-      {reauth && <ReauthDialog onClose={() => setReauth(false)} />}
-    </div>
+    </TourProvider>
   );
 }
