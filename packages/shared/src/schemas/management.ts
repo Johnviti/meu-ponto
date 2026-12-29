@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import type { MonthlyReport } from '../rules/report.js';
 import { formatCnpj, isCnpj } from '../rules/cnpj.js';
+import { diffDays } from '../rules/dates.js';
 import {
   adjustmentRequestSchema,
   companySchema,
   dateSchema,
+  dayExceptionSchema,
   eventTypeSchema,
   localDateTimeSchema,
   referenceSchema,
@@ -122,7 +124,7 @@ export const managedAdjustmentSchema = z.object({
   day: z.array(timeEntrySchema),
   deviceName: z.string(),
   receivedAt: utcSchema,
-  /** false nos próprios pedidos e nos já decididos. */
+  /** false nos já decididos. */
   canDecide: z.boolean(),
 });
 
@@ -239,8 +241,41 @@ export const setupSchema = z.object({
   ownProfile: z.boolean(),
   /** Jornada de quem está logado; true para quem não bate ponto. */
   ownSchedule: z.boolean(),
+  /** Há algum feriado daqui para a frente. */
+  holidays: z.boolean(),
   /** Há mais alguém cadastrado. */
   people: z.boolean(),
+});
+
+/** Dias seguidos sem jornada. userId nulo: vale para todos. */
+export const absenceDaysSchema = z.object({
+  userId: uuidSchema.nullable(),
+  from: dateSchema,
+  to: dateSchema,
+});
+export const absenceSchema = absenceDaysSchema.extend({
+  kind: dayExceptionSchema.shape.kind,
+  label: z.string(),
+});
+export const newAbsenceSchema = absenceSchema
+  .extend({ label: z.string().trim().min(2).max(60) })
+  .refine((a) => a.to >= a.from, {
+    message: 'A data final vem antes da inicial.',
+    path: ['to'],
+  })
+  .refine((a) => diffDays(a.from, a.to) <= 366, {
+    message: 'Intervalo maior que um ano. Confira as datas.',
+    path: ['to'],
+  })
+  .refine((a) => a.kind === 'day_off' || (a.kind === 'holiday') === (a.userId === null), {
+    message: 'Feriado vale para todos; férias e afastamentos, para uma pessoa.',
+    path: ['userId'],
+  });
+
+export const yearSchema = z.coerce.number().int().min(2000).max(2100);
+export const calendarSchema = z.object({
+  /** Tudo que cai no ano, mesmo que comece antes ou termine depois. */
+  items: z.array(absenceSchema.extend({ name: z.string().nullable(), self: z.boolean() })),
 });
 
 export const staffSchema = z.object({

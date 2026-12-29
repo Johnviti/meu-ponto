@@ -62,6 +62,15 @@ export function availableActions(dayEntries: readonly Punch[]): EventType[] {
 }
 
 /**
+ * Falta o almoço previsto: a próxima marcação é o início dele, em qualquer horário.
+ * Dia sem jornada (sem horários) e jornada corrida (intervalo de tamanho zero) não têm almoço a cobrar.
+ */
+export const isBreakPending = (
+  actions: readonly EventType[],
+  expected: { breakStart: string | null; breakEnd: string | null },
+): boolean => actions.includes('break_start') && expected.breakStart !== expected.breakEnd;
+
+/**
  * Dia de jornada em que uma nova marcação entra. Uma jornada aberta ontem continua recebendo
  * marcações depois da meia-noite, até o limite de horas.
  */

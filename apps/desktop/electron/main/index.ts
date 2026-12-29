@@ -1,4 +1,4 @@
-import { app, dialog, Menu, net, Notification, powerMonitor, safeStorage } from 'electron';
+import { app, dialog, Menu, net, Notification, powerMonitor, safeStorage, session } from 'electron';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { EVENTS } from '../channels';
@@ -8,10 +8,16 @@ import { windowIcon } from './icons';
 import { registerIpc } from './ipc';
 import { registerScheme, serveRenderer } from './renderer';
 import { AppTray } from './tray';
+import { Updater } from './updater';
 import { lockDown, MainWindow } from './window';
 
 const MINIMIZED_FLAG = '--minimizado';
-const SYNC_TICK_MS = 60_000;
+/** O instalador abre o aplicativo assim depois de uma atualização. */
+const UPDATED_FLAG = '--updated';
+const UPDATE_TICK_MS = 10 * 60_000;
+const SYNC_TICK_MS = 15_000;
+/** Com algo na fila. Depois de uma falha quem espaça as tentativas é o SyncService. */
+const PENDING_INTERVAL_MS = 60_000;
 /**
  * Sem nada para enviar, só busca novidades de vez em quando e com alguém no computador: um banco em
  * plano gratuito cobra pelo tempo acordado, e cada consulta o acorda.
@@ -21,6 +27,8 @@ const IDLE_AFTER_SECONDS = 5 * 60;
 /** O Render gratuito dorme depois de 15 minutos sem chamadas. */
 const KEEP_AWAKE_INTERVAL_MS = 10 * 60_000;
 const NETWORK_POLL_MS = 5_000;
+/** Escondido e sem nada na fila, ninguém está esperando pela conexão. */
+const IDLE_NETWORK_POLL_MS = 30_000;
 const REMINDER_INTERVAL_MS = 30_000;
 const BACKUP_INTERVAL_MS = 60 * 60_000;
 
@@ -48,6 +56,7 @@ function fail(error: unknown): void {
 
 function start(): void {
   let core: Core;
+  const inUse = () => powerMonitor.getSystemIdleTime() < IDLE_AFTER_SECONDS;
   try {
     const data = join(app.getPath('userData'), 'data');
     core = createCore({
@@ -61,6 +70,8 @@ function start(): void {
         decrypt: (bytes) => safeStorage.decryptString(Buffer.from(bytes)),
       },
       isOnline: () => net.isOnline(),
+      closeConnections: () => session.defaultSession.closeAllConnections(),
+      attended: () => window.onScreen && inUse(),
       device: {
         name: hostname() || 'Computador',
         platform: process.platform,
@@ -83,7 +94,10 @@ function start(): void {
 
   const window = new MainWindow({
     closeToTray: () => core.settings.get().closeToTray,
-    onShow: () => void core.wake(),
+    onShow: () => {
+      void core.wake();
+      void core.connection.check();
+    },
     onHidden: () => {
       if (core.store.getMeta('trayNoticeShown')) return;
       core.store.setMeta('trayNoticeShown', '1');
@@ -110,15 +124,6 @@ function start(): void {
     notification.show();
   }
 
-  const applyLoginItem = () => {
-    if (!app.isPackaged) return;
-    app.setLoginItemSettings({
-      openAtLogin: core.settings.get().startWithWindows,
-      name: 'Meu Ponto',
-      args: [MINIMIZED_FLAG],
-    });
-  };
-
   // Uma falha na bandeja ou em um lembrete não pode virar erro de uma marcação já gravada.
   const guarded = (task: () => void) => () => {
     try {
@@ -127,6 +132,28 @@ function start(): void {
       console.error(error);
     }
   };
+
+  const applyLoginItem = () => {
+    if (!app.isPackaged) return;
+    const openAtLogin = core.settings.get().startWithWindows;
+    const args = [MINIMIZED_FLAG];
+    // Gravar de novo religaria o que a pessoa desligou no Gerenciador de Tarefas.
+    if (app.getLoginItemSettings({ args }).openAtLogin === openAtLogin) return;
+    app.setLoginItemSettings({ openAtLogin, name: 'Meu Ponto', args });
+  };
+
+  const updater = new Updater((version) => {
+    window.send(EVENTS.updateReady, version);
+    if (!window.current?.isVisible())
+      notify('Versão nova do Meu Ponto', 'Já foi baixada. Clique para abrir e atualizar.');
+  });
+  const update = guarded(() => {
+    updater.check();
+    if (!updater.ready || inUse() || window.current?.isVisible()) return;
+    core.store.setMeta('updatedHidden', '1');
+    updater.install();
+  });
+
   const tray = new AppTray(core, () => window.show());
   const updateTray = guarded(() => tray.update());
   core.listeners.dataChanged = () => {
@@ -137,7 +164,7 @@ function start(): void {
     window.send(EVENTS.syncState, state);
     updateTray();
   };
-  registerIpc(core, window, { settingsChanged: applyLoginItem });
+  registerIpc(core, window, { settingsChanged: applyLoginItem, updater });
   applyLoginItem();
 
   const remind = guarded(() => {
@@ -145,22 +172,26 @@ function start(): void {
     updateTray();
   });
   const backup = guarded(() => core.backup());
-  let online = net.isOnline();
+  let lastNetworkCheck = -Infinity;
   const watchNetwork = guarded(() => {
-    if (net.isOnline() === online) return;
-    online = !online;
-    core.listeners.syncState(core.sync.state());
-    if (online) void core.sync.request();
+    const { internet, pendingCount } = core.sync.state();
+    const awaited = window.onScreen || pendingCount > 0 || !internet;
+    const elapsed = systemClock.monotonic() - lastNetworkCheck;
+    if (!awaited && elapsed < IDLE_NETWORK_POLL_MS) return;
+    lastNetworkCheck = systemClock.monotonic();
+    void core.connection.check();
   });
-  let lastPeriodicSync = Date.now();
+  let lastPeriodicSync = systemClock.monotonic();
   const periodicSync = guarded(() => {
-    const waiting = core.sync.state().pendingCount > 0;
-    const stale = Date.now() - lastPeriodicSync >= REFRESH_INTERVAL_MS;
-    if (!waiting && !(stale && inUse())) return;
-    lastPeriodicSync = Date.now();
+    const { internet, online, pendingCount } = core.sync.state();
+    // A volta da internet já dispara a sincronização.
+    if (!internet) return;
+    const awaited = pendingCount > 0 || (!online && window.onScreen);
+    const interval = !awaited ? REFRESH_INTERVAL_MS : online ? PENDING_INTERVAL_MS : 0;
+    if (systemClock.monotonic() - lastPeriodicSync < interval || (!awaited && !inUse())) return;
+    lastPeriodicSync = systemClock.monotonic();
     void core.sync.request(false);
   });
-  const inUse = () => powerMonitor.getSystemIdleTime() < IDLE_AFTER_SECONDS;
   const keepAwake = guarded(() => {
     if (inUse()) void core.wake();
   });
@@ -170,11 +201,10 @@ function start(): void {
     setInterval(watchNetwork, NETWORK_POLL_MS),
     setInterval(remind, REMINDER_INTERVAL_MS),
     setInterval(backup, BACKUP_INTERVAL_MS),
+    setInterval(update, UPDATE_TICK_MS),
   ];
-  powerMonitor.on('resume', () => {
-    void core.wake();
-    void core.sync.request();
-  });
+  // A rede costuma voltar segundos depois do computador; até lá, watchNetwork continua conferindo.
+  powerMonitor.on('resume', () => void core.connection.recheck());
 
   app.on('second-instance', (_event, argv) => {
     if (!argv.includes(MINIMIZED_FLAG)) window.show();
@@ -184,13 +214,18 @@ function start(): void {
     core.close();
   });
 
-  if (!process.argv.includes(MINIMIZED_FLAG)) window.show();
+  // Quem estava com o aplicativo escondido não precisa vê-lo abrir só porque ele se atualizou.
+  const updatedHidden =
+    process.argv.includes(UPDATED_FLAG) && core.store.getMeta('updatedHidden') === '1';
+  core.store.setMeta('updatedHidden', '');
+  if (!process.argv.includes(MINIMIZED_FLAG) && !updatedHidden) window.show();
   if (core.recovery) warnRecovery(core.recovery);
   backup();
   // Também quando abre escondido, com o Windows: quando a pessoa chegar, o servidor já acordou.
   void core.wake();
   void core.sync.request();
   remind();
+  update();
 }
 
 function warnRecovery({ damagedPath, restoredFrom, recoveredCount }: Recovery): void {

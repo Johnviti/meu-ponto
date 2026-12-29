@@ -1,7 +1,9 @@
 import type {
+  AbsenceDays,
   AccessRequest,
   AdjustmentList,
   AdjustmentRequest,
+  Calendar,
   Cards,
   CompanyDetails,
   CompanyInput,
@@ -12,6 +14,8 @@ import type {
   ManagedAdjustments,
   ManagementScope,
   MonthlyReport,
+  NewAbsence,
+  NewAdjustment,
   NewPerson,
   Overview,
   PendingCount,
@@ -69,9 +73,9 @@ export interface Session {
 }
 
 export interface SyncState {
-  /** Este computador tem rede. */
+  /** Este computador alcança a internet; estar no Wi-Fi não basta. */
   internet: boolean;
-  /** Tem rede e o servidor respondeu da última vez. */
+  /** Tem internet e o servidor respondeu da última vez. */
   online: boolean;
   running: boolean;
   /** pending + syncing + retry */
@@ -169,19 +173,6 @@ export interface Settings {
   reminderMinutes: number;
 }
 
-/** requestedTime: HH:mm no dia da jornada. */
-export type NewAdjustment =
-  | { kind: 'correction'; timeEntryId: string; requestedTime: string; reason: string }
-  | {
-      kind: 'inclusion';
-      workDate: string;
-      eventType: EventType;
-      requestedTime: string;
-      reason: string;
-    }
-  | { kind: 'removal'; timeEntryId: string; reason: string }
-  | { kind: 'justification'; workDate: string; reason: string };
-
 export interface MeuPontoApi {
   auth: {
     getSession(): Promise<Result<Session | null>>;
@@ -266,6 +257,14 @@ export interface MeuPontoApi {
     /** Gera outra senha inicial e encerra as sessões da pessoa. */
     resetPassword(input: { userId: string }): Promise<Result<InitialPassword>>;
     setStatus(input: { userId: string; status: UserStatus }): Promise<Result<null>>;
+    /** Feriados, férias e folgas que caem no ano. */
+    getCalendar(input: { year: number }): Promise<Result<Calendar>>;
+    addAbsence(input: NewAbsence): Promise<Result<null>>;
+    removeAbsence(input: AbsenceDays): Promise<Result<null>>;
+    /** Completa os que faltam no ano. */
+    addNationalHolidays(input: { year: number }): Promise<Result<null>>;
+    /** Ajuste lançado pelo RH, já valendo: no ponto de outra pessoa ou no próprio. */
+    adjustDay(input: { userId: string; adjustment: NewAdjustment }): Promise<Result<null>>;
   };
   sync: {
     getState(): Promise<Result<SyncState>>;
@@ -284,6 +283,10 @@ export interface MeuPontoApi {
   app: {
     getVersion(): Promise<Result<string>>;
     quit(): Promise<Result<null>>;
+    /** Versão nova já baixada, à espera de reiniciar; null se não houver. */
+    getUpdate(): Promise<Result<string | null>>;
+    /** Fecha, instala e abre de novo. */
+    installUpdate(): Promise<Result<null>>;
   };
   /** Cada função devolve o cancelamento da inscrição. */
   events: {
@@ -292,5 +295,7 @@ export interface MeuPontoApi {
     onDataChanged(listener: () => void): () => void;
     /** Navegação pedida pela bandeja/notificação, ex.: "/cartoes/2026-12". */
     onNavigate(listener: (path: string) => void): () => void;
+    /** Uma versão nova terminou de baixar. */
+    onUpdateReady(listener: (version: string) => void): () => void;
   };
 }

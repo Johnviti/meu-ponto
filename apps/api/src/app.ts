@@ -20,6 +20,7 @@ import { RegistryService } from './management/registry.service.js';
 import { PullService } from './sync/pull.service.js';
 import { PushService } from './sync/push.service.js';
 import { SyncController } from './sync/sync.controller.js';
+import { UpdatesController } from './updates.controller.js';
 
 /** Uma assinatura leva de 10 a 30 KB; 50 delas cabem com folga. */
 const BODY_LIMIT = '5mb';
@@ -58,6 +59,7 @@ export class AppModule {
       ],
       controllers: [
         HealthController,
+        UpdatesController,
         AuthController,
         SyncController,
         PendingController,

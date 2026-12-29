@@ -18,10 +18,10 @@ export class SettingsService {
     // strip: versões anteriores guardavam aqui o endereço do servidor, que hoje só vem do instalador.
     const saved = settingsUpdateSchema.strip().safeParse(this.store.getPreferences());
     return {
-      startWithWindows: false,
+      startWithWindows: true,
       closeToTray: true,
       notificationsEnabled: true,
-      reminderMinutes: 5,
+      reminderMinutes: 15,
       ...(saved.success ? saved.data : {}),
     };
   }

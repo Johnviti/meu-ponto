@@ -19,13 +19,23 @@ export class ApiError extends Error {
 const TIMEOUT_MS = 90_000;
 
 export class ApiClient {
+  /** Chegou uma resposta, de sucesso ou de erro: há caminho até o servidor. */
+  onResponse: () => void = () => {};
+
   constructor(private readonly fetch: FetchLike) {}
 
   async request<T>(
     url: string,
-    options: { body?: unknown; accessToken?: string; schema: z.ZodType<T>; timeoutMs?: number },
+    options: {
+      body?: unknown;
+      accessToken?: string;
+      schema: z.ZodType<T>;
+      timeoutMs?: number;
+      signal?: AbortSignal | undefined;
+    },
   ): Promise<T> {
-    const { body, accessToken, schema } = options;
+    const { body, accessToken, schema, signal } = options;
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
     let response: Response;
     let text: string;
     try {
@@ -40,12 +50,13 @@ export class ApiClient {
         credentials: 'omit',
         // Um redirecionamento levaria senha ou token a outro endereço.
         redirect: 'error',
-        signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
       text = await response.text();
     } catch {
       throw new ApiError(null, 'Sem conexão com o servidor.');
     }
+    this.onResponse();
 
     let json: unknown = null;
     try {

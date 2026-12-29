@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { SyncState } from '../../contract/ipc';
 import { AdjustmentService } from './adjustments';
-import { ApiClient, type FetchLike } from './api-client';
+import { ApiClient, ApiError, type FetchLike } from './api-client';
 import { ClockGuard, type Clock } from './clock';
+import { Connection, tcpProbe } from './connection';
 import { reportCsv } from './csv';
 import { dailyBackup, openDatabase, type RecoveryNotice } from './database';
 import { JourneyService } from './journey';
@@ -14,7 +15,7 @@ import { dueReminders, type Reminder } from './reminders';
 import { PersonalBackup } from './personal-backup';
 import { ReportService } from './reports';
 import { SessionService, type Vault } from './session';
-import { normalizeApiUrl } from './server-url';
+import { isLocalServer, normalizeApiUrl } from './server-url';
 import { SettingsService } from './settings';
 import { Store } from './store';
 import { SyncService } from './sync';
@@ -26,6 +27,12 @@ export interface CoreOptions {
   fetch: FetchLike;
   vault: Vault;
   isOnline: () => boolean;
+  /** Sonda de conexão com o servidor; por padrão, TCP. */
+  connect?: () => Promise<boolean>;
+  /** Fecha as conexões abertas pelo fetch. */
+  closeConnections?: () => Promise<void>;
+  /** Há alguém usando o aplicativo agora. */
+  attended?: () => boolean;
   device: Omit<DeviceInfo, 'id'>;
   /** Vem do instalador; quem usa o aplicativo não muda. */
   apiUrl: string;
@@ -40,6 +47,7 @@ export interface Recovery extends RecoveryNotice {
 
 /** Abrir a janela várias vezes seguidas não vira uma rajada de chamadas. */
 const WAKE_GAP_MS = 60_000;
+const CONFIRM_TIMEOUT_MS = 4_000;
 
 export type Core = ReturnType<typeof createCore>;
 
@@ -67,13 +75,26 @@ export function createCore(options: CoreOptions) {
   const api = new ApiClient(options.fetch);
   const guard = new ClockGuard(clock);
   const session = new SessionService(store, api, apiUrl, options.vault, options.device);
+  const connection = new Connection({
+    local: isLocalServer(apiUrl),
+    isOnline: options.isOnline,
+    connect: options.connect ?? tcpProbe(apiUrl),
+    confirm: () =>
+      health(CONFIRM_TIMEOUT_MS).then(
+        () => true,
+        (error: unknown) => error instanceof ApiError && error.status !== null,
+      ),
+    renew: async () => options.closeConnections?.(),
+  });
+  api.onResponse = () => connection.responded();
   const sync = new SyncService(
     store,
     api,
     session,
     clock,
     guard,
-    options.isOnline,
+    connection,
+    options.attended ?? (() => false),
     options.random ?? Math.random,
   );
   const reports = new ReportService(store, session, clock);
@@ -81,7 +102,14 @@ export function createCore(options: CoreOptions) {
   const adjustments = new AdjustmentService(store, session, reports);
   const management = new ManagementService(api, session);
 
+  const health = (timeoutMs?: number) =>
+    api.request(`${apiUrl}/health`, { schema: z.unknown(), ...(timeoutMs && { timeoutMs }) });
   let lastWake = -Infinity;
+  const wake = async (): Promise<void> => {
+    if (clock.monotonic() - lastWake < WAKE_GAP_MS) return;
+    lastWake = clock.monotonic();
+    await health().catch(() => {});
+  };
 
   const listeners = {
     dataChanged: () => {},
@@ -103,6 +131,15 @@ export function createCore(options: CoreOptions) {
     if (!state.running) personal.flush();
     listeners.syncState(state);
   };
+  connection.onChange = (up) => {
+    if (up) {
+      void sync.restart();
+      // Sem ninguém conectado não há o que sincronizar, mas a tela de entrada espera o servidor.
+      lastWake = -Infinity;
+      if (!session.current()) void wake();
+    }
+    listeners.syncState(sync.state());
+  };
   // O próximo pull traz os papéis atuais, e a tela deixa de oferecer o que não pode mais.
   management.onStale = () => void sync.request();
   session.firstPull = (s) => sync.pull(s);
@@ -119,6 +156,7 @@ export function createCore(options: CoreOptions) {
     store,
     session,
     sync,
+    connection,
     settings: {
       get: () => settings.get(),
       update: (input: Parameters<SettingsService['update']>[0]) => settings.update(input),
@@ -161,11 +199,7 @@ export function createCore(options: CoreOptions) {
      * Acorda um servidor que dorme sem uso, antes que alguém precise esperar por ele. Vale também
      * sem ninguém conectado: é na tela de entrada que a espera aparece. Não consulta o banco.
      */
-    async wake(): Promise<void> {
-      if (clock.monotonic() - lastWake < WAKE_GAP_MS) return;
-      lastWake = clock.monotonic();
-      await api.request(`${apiUrl}/health`, { schema: z.unknown() }).catch(() => {});
-    },
+    wake,
     /** A cópia de quem está usando o app. */
     localBackup: {
       state: () => personal.state(session.require().userId),
@@ -176,6 +210,7 @@ export function createCore(options: CoreOptions) {
       dailyBackup(db, options.backupDir, clock.now());
     },
     close: () => {
+      connection.stop();
       sync.stop();
       db.close();
     },

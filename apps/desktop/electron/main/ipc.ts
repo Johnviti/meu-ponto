@@ -1,4 +1,4 @@
-import { eventTypeSchema, referenceSchema } from '@meuponto/shared';
+import { eventTypeSchema, newAdjustmentSchema, referenceSchema } from '@meuponto/shared';
 import {
   app,
   dialog,
@@ -11,7 +11,6 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { MeuPontoApi, Result } from '../../contract/ipc';
-import { newAdjustmentSchema } from '../core/adjustments';
 import type { Core } from '../core/core';
 import { AppFailure, toResult } from '../core/errors';
 import { credentialsSchema, newPasswordSchema } from '../core/session';
@@ -19,6 +18,7 @@ import { managementInputs } from '../core/management';
 import { settingsUpdateSchema } from '../core/settings';
 import { reportPdf, TEAM_READY_TIMEOUT_MS } from './pdf';
 import { isAppUrl } from './renderer';
+import type { Updater } from './updater';
 import { isTrusted, type MainWindow } from './window';
 
 type Invocable = Omit<MeuPontoApi, 'events'>;
@@ -39,7 +39,7 @@ const byReference = z.strictObject({ reference: referenceSchema });
 export function registerIpc(
   core: Core,
   window: MainWindow,
-  hooks: { settingsChanged: () => void },
+  hooks: { settingsChanged: () => void; updater: Updater },
 ): void {
   const handlers: Handlers = {
     auth: {
@@ -133,6 +133,11 @@ export function registerIpc(
       setSchedule: on(managementInputs.setSchedule, core.management.setSchedule),
       resetPassword: on(managementInputs.person, core.management.resetPassword),
       setStatus: on(managementInputs.setStatus, core.management.setStatus),
+      getCalendar: on(managementInputs.year, core.management.getCalendar),
+      addAbsence: on(managementInputs.addAbsence, core.management.addAbsence),
+      removeAbsence: on(managementInputs.removeAbsence, core.management.removeAbsence),
+      adjustDay: on(managementInputs.adjustDay, core.management.adjustDay),
+      addNationalHolidays: on(managementInputs.year, core.management.addNationalHolidays),
     },
     sync: {
       getState: on(nothing, () => core.sync.state()),
@@ -161,6 +166,11 @@ export function registerIpc(
       quit: on(nothing, () => {
         // Depois de responder, para o renderer não ver o canal cair.
         setImmediate(() => app.quit());
+        return null;
+      }),
+      getUpdate: on(nothing, () => hooks.updater.ready),
+      installUpdate: on(nothing, () => {
+        setImmediate(() => hooks.updater.install());
         return null;
       }),
     },

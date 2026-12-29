@@ -124,7 +124,6 @@ function Row({ item, onVoid }: { item: SuspiciousEntry; onVoid: () => void }) {
           </Button>
         )}
         {!item.valid && <Badge tone="neutral">Sem efeito</Badge>}
-        {item.valid && !item.canVoid && <Badge tone="primary">É sua</Badge>}
       </div>
     </li>
   );

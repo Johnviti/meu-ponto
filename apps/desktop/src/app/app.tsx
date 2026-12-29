@@ -12,6 +12,7 @@ import { ReportsPage } from '@/features/reports/reports-page';
 import { SettingsPage } from '@/features/settings/settings-page';
 import { SyncPage } from '@/features/sync/sync-page';
 import { AdjustmentsPage } from '@/features/management/adjustments-page';
+import { CalendarPage } from '@/features/management/calendar-page';
 import { CardsPage } from '@/features/management/cards-page';
 import { CompanyPage } from '@/features/management/company-page';
 import { OverviewPage } from '@/features/management/overview-page';
@@ -108,6 +109,7 @@ function Main() {
                   <Route path="cartoes" element={<CardsPage scope="hr" />} />
                   <Route path="conferencia" element={<SuspiciousPage />} />
                   <Route path="acessos" element={<StaffPage />} />
+                  <Route path="calendario" element={<CalendarPage />} />
                   <Route path="empresa" element={<CompanyPage />} />
                   <Route path="pessoas/:userId" element={<PersonPage scope="hr" />} />
                   {settings}

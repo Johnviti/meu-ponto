@@ -3,7 +3,10 @@ import { CircleCheck, Sparkles } from 'lucide-react';
 import {
   ACTION_LABELS,
   EVENT_LABELS,
+  isBreakPending,
+  minutesFromWorkDate,
   STATE_LABELS,
+  timeToMinutes,
   toLocal,
   type EventType,
   type JourneyState,
@@ -16,6 +19,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAction } from '@/hooks/use-action';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useNow } from '@/hooks/use-now';
+import { useSession } from '@/hooks/use-session';
 import type { Dashboard } from '@/lib/api';
 import { timeOf } from '@/lib/dates';
 import { effectiveByType, EXPECTED_KEYS, lastPunchTime, liveWorkedMinutes } from '@/lib/day';
@@ -30,6 +34,7 @@ const STATE_TONES: Record<JourneyState, Tone> = {
 };
 
 export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
+  const { user } = useSession().session;
   const { setData, reload } = useDashboard();
   const { busy, error, run, clearError } = useAction();
   const [confirming, setConfirming] = useState(false);
@@ -60,8 +65,11 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
     else void punch(eventType);
   };
 
-  const noBreak =
-    effectiveByType(today).break_start.length === 0 && dashboard.expected.breakStart !== null;
+  const noBreak = isBreakPending(dashboard.actions, dashboard.expected);
+  const closeDialog = () => {
+    setConfirming(false);
+    clearError();
+  };
 
   return (
     <section
@@ -69,7 +77,10 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
       data-tour="punch"
       className="relative overflow-hidden rounded-card bg-linear-to-r from-lilac to-[#e6e8fd] p-6"
     >
-      <DeskIllustration className="absolute right-4 bottom-0 h-[152px] w-auto min-[1160px]:h-[218px]" />
+      <DeskIllustration
+        username={user.username}
+        className="absolute right-4 bottom-0 h-[152px] w-auto min-[1160px]:h-[218px]"
+      />
       <div className="relative max-w-[66%] min-[1160px]:max-w-[62%]">
         <p className="flex items-center gap-2 text-xs font-bold tracking-wide text-lilac-ink uppercase">
           <Sparkles className="size-4" aria-hidden /> Jornada de hoje
@@ -100,16 +111,17 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
           )}
           {secondary && (
             <Button
-              variant="outline"
-              size="lg"
-              className="border-transparent"
+              variant={noBreak ? 'ghost' : 'outline'}
+              size={noBreak ? 'md' : 'lg'}
+              className={noBreak ? undefined : 'border-transparent'}
               disabled={busy}
               onClick={() => request(secondary)}
             >
-              {ACTION_LABELS[secondary]}
+              {noBreak ? 'Encerrar sem almoço' : ACTION_LABELS[secondary]}
             </Button>
           )}
         </div>
+        {noBreak && <LateBreak dashboard={dashboard} />}
         <div aria-live="polite" className="mt-3 empty:hidden">
           {confirmation && <Alert tone="success">{confirmation}</Alert>}
         </div>
@@ -120,25 +132,38 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
         )}
       </div>
 
-      {confirming && (
+      {confirming && noBreak && (
+        <ConfirmDialog
+          title="Encerrar sem almoço?"
+          confirmLabel="Iniciar almoço agora"
+          busy={busy}
+          error={error}
+          onClose={closeDialog}
+          onConfirm={() => void punch('break_start')}
+        >
+          <Alert tone="warning">
+            Você ainda não registrou o almoço. Se vai almoçar, inicie agora: ele conta a partir da
+            marcação.
+          </Alert>
+          <p>
+            Se encerrar, a saída será registrada com o horário de agora e não haverá outra marcação
+            hoje. Se já almoçou, solicite depois a inclusão das marcações no Histórico.
+          </p>
+          <Button variant="outline" disabled={busy} onClick={() => void punch('clock_out')}>
+            Encerrar sem almoço
+          </Button>
+        </ConfirmDialog>
+      )}
+      {confirming && !noBreak && (
         <ConfirmDialog
           title="Encerrar expediente?"
           confirmLabel="Encerrar expediente"
           busy={busy}
           error={error}
-          onClose={() => {
-            setConfirming(false);
-            clearError();
-          }}
+          onClose={closeDialog}
           onConfirm={() => void punch('clock_out')}
         >
           <p>A saída será registrada com o horário de agora e não haverá outra marcação hoje.</p>
-          {noBreak && (
-            <Alert tone="warning">
-              Você não registrou o almoço. Se fez uma pausa, encerre e depois solicite a inclusão
-              das marcações no Histórico.
-            </Alert>
-          )}
         </ConfirmDialog>
       )}
     </section>
@@ -158,8 +183,18 @@ function Clock({ timezone }: { timezone: string }) {
   );
 }
 
+/** Só aparece depois do horário previsto; o almoço vale a partir da marcação, não da previsão. */
+function LateBreak({ dashboard }: { dashboard: Dashboard }) {
+  const { expected, timezone, workDate } = dashboard;
+  const now = minutesFromWorkDate(workDate, toLocal(useNow(), timezone).localDatetime);
+  if (!expected.breakStart || now <= timeToMinutes(expected.breakStart)) return null;
+  return (
+    <p className="mt-2 text-[13px] text-muted">O almoço começa a contar quando você marcar.</p>
+  );
+}
+
 function Next({ dashboard }: { dashboard: Dashboard }) {
-  // Sem almoço obrigatório: a primeira ação é a próxima esperada.
+  // A primeira ação é a próxima esperada, mesmo com o horário previsto já passado.
   const type = dashboard.actions[0]!;
   return (
     <p className="flex items-center gap-3 rounded-[14px] bg-white px-4 py-2.5 shadow-card">

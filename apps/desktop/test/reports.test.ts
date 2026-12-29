@@ -361,21 +361,71 @@ describe('CSV', () => {
 
 describe('lembretes', () => {
   it('avisa antes de cada marcação pendente, uma vez por dia, mesmo reiniciando', async () => {
-    const h = new Harness('2026-12-14T07:50');
+    const h = new Harness('2026-12-14T07:44');
     h.open();
     await h.login();
     expect(h.core.takeReminders()).toEqual([]);
-    h.clock.goTo('2026-12-14T07:56');
-    expect(h.core.takeReminders()).toMatchObject([{ title: 'Hora da entrada', route: '/' }]);
+    h.clock.goTo('2026-12-14T07:45');
+    expect(h.core.takeReminders()).toMatchObject([{ title: 'Entrada em 15 min', route: '/' }]);
     expect(h.core.takeReminders()).toEqual([]);
     expect(h.reopen().takeReminders()).toEqual([]);
     h.clock.goTo('2026-12-14T08:20');
     expect(h.core.takeReminders()).toMatchObject([{ title: 'Marcação pendente' }]);
     h.core.journey.punch('clock_in');
     await h.idle();
-    h.clock.goTo('2026-12-14T11:57');
+    h.clock.goTo('2026-12-14T12:03');
     expect(h.core.takeReminders()).toMatchObject([{ title: 'Hora do almoço' }]);
-    expect(h.core.store.entries(ANA)).toHaveLength(1);
+    h.core.journey.punch('break_start');
+    h.clock.goTo('2026-12-14T13:00');
+    h.core.journey.punch('break_end');
+    await h.idle();
+    // Entrou 20 minutos depois e almoçou em 57: a saída prevista acompanha.
+    h.clock.goTo('2026-12-14T17:01');
+    expect(h.core.takeReminders()).toEqual([]);
+    h.clock.goTo('2026-12-14T17:02');
+    expect(h.core.takeReminders()).toMatchObject([{ title: 'Saída em 15 min' }]);
+    expect(h.core.store.entries(ANA)).toHaveLength(3);
+  });
+
+  it('sem almoço marcado, lembra do almoço e só no fim do dia da saída', async () => {
+    const h = new Harness('2026-12-14T08:00');
+    h.open();
+    await h.login();
+    h.core.journey.punch('clock_in');
+    await h.idle();
+    h.clock.goTo('2026-12-14T14:20');
+    expect(h.core.takeReminders()).toMatchObject([
+      {
+        title: 'Marcação pendente',
+        body: 'Almoço previsto para 12:00. Ele começa a contar quando você marcar.',
+      },
+    ]);
+    h.clock.goTo('2026-12-14T16:44');
+    expect(h.core.takeReminders()).toEqual([]);
+    h.clock.goTo('2026-12-14T16:45');
+    expect(h.core.takeReminders()).toMatchObject([
+      {
+        title: 'Saída em 15 min',
+        body: 'Saída prevista para 17:00. Você ainda não registrou o almoço.',
+      },
+    ]);
+    h.clock.goTo('2026-12-14T17:20');
+    expect(h.core.takeReminders()).toMatchObject([
+      { body: 'Saída prevista para 17:00. Falta registrar a saída e o almoço.' },
+    ]);
+  });
+
+  it('almoço e saída vencidos juntos viram um aviso só', async () => {
+    const h = new Harness('2026-12-14T06:00');
+    h.open();
+    await h.login();
+    h.core.journey.punch('clock_in');
+    await h.idle();
+    // Entrou às 6h: a saída prevista (15:00) cai dentro do aviso de almoço esquecido.
+    h.clock.goTo('2026-12-14T14:50');
+    expect(h.core.takeReminders()).toMatchObject([
+      { title: 'Saída em 10 min', body: expect.stringContaining('não registrou o almoço') },
+    ]);
   });
 
   it('fica em silêncio no fim de semana e com notificações desligadas', async () => {

@@ -9,14 +9,16 @@ import {
 import type { SyncItem, SyncState } from '../../contract/ipc';
 import { ApiError, type ApiClient } from './api-client';
 import type { Clock, ClockGuard } from './clock';
+import type { Connection } from './connection';
 import { AppFailure } from './errors';
 import { formatDate, formatDateTime } from './format';
 import type { ActiveSession, SessionService } from './session';
-import { isLocalServer } from './server-url';
 import type { QueueItem, Store } from './store';
 
 const BASE_DELAY_MS = 30_000;
 const MAX_DELAY_MS = 15 * 60_000;
+/** Com alguém olhando a tela, o aviso de servidor fora do ar não pode durar muito além da falha. */
+const ATTENDED_DELAY_MS = 60_000;
 /** Um cartão assinado pode ter centenas de KB; evita estourar o limite de corpo do servidor. */
 const MAX_BATCH_BYTES = 700_000;
 
@@ -29,8 +31,10 @@ export class SyncService {
   private reachable = true;
   private lastError: { message: string; offline: boolean } | null = null;
   private failures = 0;
-  /** Relógio monotônico: uma execução automática não roda antes disto. */
-  private notBefore = 0;
+  /** Relógio monotônico: uma execução automática espera `wait` desde a última falha. */
+  private failedAt = 0;
+  private wait = 0;
+  private cancel = new AbortController();
   private stopped = false;
 
   constructor(
@@ -39,7 +43,9 @@ export class SyncService {
     private readonly session: SessionService,
     private readonly clock: Clock,
     private readonly guard: ClockGuard,
-    private readonly isOnline: () => boolean,
+    private readonly connection: Connection,
+    /** Há alguém usando o aplicativo agora. */
+    private readonly attended: () => boolean,
     private readonly random: () => number,
   ) {
     store.releaseStuck();
@@ -54,7 +60,19 @@ export class SyncService {
   reset(): void {
     this.lastError = null;
     this.failures = 0;
-    this.notBefore = 0;
+    this.wait = 0;
+  }
+
+  /**
+   * A internet voltou: envia já. Uma chamada que atravessou a queda pode nunca responder e seguraria
+   * a fila; cancelar é seguro porque o servidor reconhece pelo id o que já recebeu.
+   */
+  restart(): Promise<void> {
+    this.cancel.abort();
+    this.cancel = new AbortController();
+    this.reset();
+    this.reachable = true;
+    return this.request();
   }
 
   state(): SyncState {
@@ -63,17 +81,13 @@ export class SyncService {
       ? this.store.counts(session.userId)
       : { pendingCount: 0, problemCount: 0 };
     return {
-      internet: this.networkUp(session),
-      online: this.networkUp(session) && this.reachable,
+      internet: this.connection.up,
+      online: this.connection.up && this.reachable,
       running: this.current !== null,
       ...counts,
       lastSyncAt: session ? (this.store.getAccount(session.userId)?.lastSyncAt ?? null) : null,
       lastError: session ? (this.lastError?.message ?? null) : null,
     };
-  }
-
-  private networkUp(session: ActiveSession | null): boolean {
-    return this.isOnline() || (session !== null && isLocalServer(session.apiUrl));
   }
 
   items(): SyncItem[] {
@@ -103,6 +117,7 @@ export class SyncService {
     const session = this.session.require();
     if (session.needsReauth)
       throw new AppFailure('UNAUTHENTICATED', 'Entre novamente para sincronizar.');
+    if (!this.connection.up) await this.connection.check();
     await this.request();
     if (this.lastError?.offline) throw new AppFailure('OFFLINE', this.lastError.message);
     return this.state();
@@ -133,26 +148,31 @@ export class SyncService {
   private async run(force: boolean): Promise<void> {
     const session = this.session.current();
     if (this.stopped || !session || session.needsReauth) return;
-    if (!force && this.clock.monotonic() < this.notBefore) return;
-    if (!this.networkUp(session)) {
+    const attended = this.attended();
+    const wait = attended ? Math.min(this.wait, ATTENDED_DELAY_MS) : this.wait;
+    if (!force && this.clock.monotonic() < this.failedAt + wait) return;
+    if (!this.connection.up) {
       this.lastError = { message: 'Sem conexão com a internet.', offline: true };
       return;
     }
+    const { signal } = this.cancel;
     // Garante que quem lê o estado logo após request() já veja a execução.
     await Promise.resolve();
     this.onState(this.state());
     try {
-      await this.push(session, force);
-      await this.pull(session);
+      await this.push(session, force || attended, signal);
+      await this.pull(session, signal);
       if (!this.session.isCurrent(session)) return;
       this.store.setLastSync(session.userId, new Date(this.clock.now()).toISOString());
       this.reachable = true;
       this.lastError = null;
       this.failures = 0;
-      this.notBefore = 0;
+      this.wait = 0;
     } catch (error) {
-      if (this.stopped || !this.session.isCurrent(session)) return;
       const offline = error instanceof ApiError && error.status === null;
+      // Antes de culpar o servidor, vê se não é a internet que caiu.
+      if (offline && !signal.aborted) await this.connection.check(true);
+      if (this.stopped || signal.aborted || !this.session.isCurrent(session)) return;
       if (!(error instanceof ApiError)) console.error(error);
       this.reachable = !offline;
       this.lastError = {
@@ -160,7 +180,8 @@ export class SyncService {
         offline,
       };
       this.failures++;
-      this.notBefore = this.clock.monotonic() + this.delay(this.failures);
+      this.failedAt = this.clock.monotonic();
+      this.wait = this.delay(this.failures);
     }
   }
 
@@ -171,7 +192,7 @@ export class SyncService {
 
   // ---------- envio ----------
 
-  private async push(session: ActiveSession, force: boolean): Promise<void> {
+  private async push(session: ActiveSession, force: boolean, signal: AbortSignal): Promise<void> {
     this.store.releaseStuck();
     const tried = new Set<string>();
     let limit = SYNC_BATCH_SIZE;
@@ -186,6 +207,7 @@ export class SyncService {
             body: { operations: batch },
             accessToken,
             schema: pushResponseSchema,
+            signal,
           }),
         );
         for (const r of results)
@@ -261,7 +283,7 @@ export class SyncService {
 
   // ---------- recebimento ----------
 
-  async pull(session: ActiveSession): Promise<void> {
+  async pull(session: ActiveSession, signal?: AbortSignal): Promise<void> {
     for (;;) {
       const cursor = this.store.getAccount(session.userId)?.cursor ?? null;
       const query = cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`;
@@ -269,6 +291,7 @@ export class SyncService {
         this.api.request(`${session.apiUrl}/sync/pull${query}`, {
           accessToken,
           schema: pullResponseSchema,
+          signal,
         }),
       );
       const foreign =

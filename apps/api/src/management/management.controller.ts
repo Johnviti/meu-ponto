@@ -11,10 +11,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  absenceDaysSchema,
   accessRequestSchema,
   adjustmentListSchema,
   companyInputSchema,
   decisionRequestSchema,
+  newAbsenceSchema,
+  newAdjustmentSchema,
   newPersonSchema,
   profileInputSchema,
   referenceSchema,
@@ -22,6 +25,7 @@ import {
   userStatusSchema,
   uuidSchema,
   voidRequestSchema,
+  yearSchema,
 } from '@meuponto/shared';
 import { z } from 'zod';
 import { Auth, AuthGuard } from '../auth/auth.guard.js';
@@ -32,6 +36,7 @@ import { ManagementService } from './management.service.js';
 import { RegistryService } from './registry.service.js';
 
 const done = { ok: true } as const;
+const yearBody = z.object({ year: yearSchema });
 const statusBody = z.object({ status: userStatusSchema });
 
 /** Quantas solicitações esperam por quem está logado, em cada papel que ele tem. */
@@ -113,6 +118,17 @@ export class HrController {
   async voidEntry(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
     const { reason } = parseBody(voidRequestSchema, body);
     await this.service.voidEntry(viewer, parseBody(uuidSchema, id), reason);
+    return done;
+  }
+
+  @Post('people/:id/adjustments')
+  @HttpCode(200)
+  async adjust(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
+    await this.service.adjust(
+      viewer,
+      parseBody(uuidSchema, id),
+      parseBody(newAdjustmentSchema, body),
+    );
     return done;
   }
 
@@ -200,6 +216,33 @@ export class RegistryController {
   async status(@CurrentViewer() viewer: Viewer, @Param('id') id: string, @Body() body: unknown) {
     const { status } = parseBody(statusBody, body);
     await this.service.setStatus(viewer, parseBody(uuidSchema, id), status);
+    return done;
+  }
+
+  @Get('calendar')
+  @Header('Cache-Control', 'no-store')
+  calendar(@CurrentViewer() viewer: Viewer, @Query('year') year: unknown) {
+    return this.service.calendar(viewer, parseBody(yearSchema, year));
+  }
+
+  @Post('calendar')
+  @HttpCode(200)
+  async addAbsence(@CurrentViewer() viewer: Viewer, @Body() body: unknown) {
+    await this.service.addAbsence(viewer, parseBody(newAbsenceSchema, body));
+    return done;
+  }
+
+  @Post('calendar/remove')
+  @HttpCode(200)
+  async removeAbsence(@CurrentViewer() viewer: Viewer, @Body() body: unknown) {
+    await this.service.removeAbsence(viewer, parseBody(absenceDaysSchema, body));
+    return done;
+  }
+
+  @Post('calendar/national')
+  @HttpCode(200)
+  async nationalHolidays(@CurrentViewer() viewer: Viewer, @Body() body: unknown) {
+    await this.service.addNationalHolidays(viewer, parseBody(yearBody, body).year);
     return done;
   }
 }

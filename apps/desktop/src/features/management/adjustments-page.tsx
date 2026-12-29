@@ -154,11 +154,6 @@ function Request(props: { item: ManagedAdjustment; onDecide: (decision: Decision
             </Button>
           </>
         )}
-        {!item.canDecide && request.status === 'pending' && (
-          <p className="text-xs text-muted">
-            Este pedido é seu: outra pessoa precisa decidir por você.
-          </p>
-        )}
         {request.status !== 'pending' && (
           <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <Badge tone={state.tone}>{state.text}</Badge>

@@ -1,6 +1,8 @@
 import {
+  absenceDaysSchema,
   accessRequestSchema,
   adjustmentListSchema,
+  calendarSchema,
   cardsSchema,
   companyDetailsSchema,
   companyInputSchema,
@@ -9,6 +11,8 @@ import {
   initialPasswordSchema,
   managedAdjustmentsSchema,
   managementScopeSchema,
+  newAbsenceSchema,
+  newAdjustmentSchema,
   newPersonSchema,
   overviewSchema,
   pendingCountSchema,
@@ -22,6 +26,7 @@ import {
   userStatusSchema,
   uuidSchema,
   voidRequestSchema,
+  yearSchema,
 } from '@meuponto/shared';
 import { z } from 'zod';
 import { ApiError, type ApiClient } from './api-client';
@@ -45,6 +50,10 @@ export const managementInputs = {
   updatePerson: z.strictObject({ userId: uuidSchema, profile: profileInputSchema }),
   setSchedule: z.strictObject({ userId: uuidSchema, schedule: scheduleInputSchema }),
   setStatus: z.strictObject({ userId: uuidSchema, status: userStatusSchema }),
+  year: z.strictObject({ year: yearSchema }),
+  addAbsence: newAbsenceSchema,
+  removeAbsence: absenceDaysSchema,
+  adjustDay: z.strictObject({ userId: uuidSchema, adjustment: newAdjustmentSchema }),
 };
 type Input<K extends keyof typeof managementInputs> = z.output<(typeof managementInputs)[K]>;
 
@@ -96,7 +105,16 @@ export class ManagementService {
   setStatus = ({ userId, status }: Input<'setStatus'>) =>
     this.send(`hr/staff/${userId}/status`, { status });
 
-  /** O cadastro pode ser o de quem está logado: a jornada nova precisa chegar logo a este computador. */
+  getCalendar = ({ year }: Input<'year'>) => this.call(`hr/calendar?year=${year}`, calendarSchema);
+  addAbsence = (absence: Input<'addAbsence'>) => this.register('hr/calendar', absence);
+  removeAbsence = (days: Input<'removeAbsence'>) => this.register('hr/calendar/remove', days);
+  addNationalHolidays = ({ year }: Input<'year'>) =>
+    this.register('hr/calendar/national', { year });
+
+  adjustDay = ({ userId, adjustment }: Input<'adjustDay'>) =>
+    this.register(`hr/people/${userId}/adjustments`, adjustment);
+
+  /** Pode ser sobre quem está logado: a mudança precisa chegar logo a este computador. */
   private async register(path: string, body: unknown): Promise<null> {
     await this.send(path, body);
     this.onStale();

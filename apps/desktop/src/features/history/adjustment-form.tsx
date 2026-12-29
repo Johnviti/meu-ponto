@@ -6,12 +6,13 @@ import {
   type AdjustmentRequest,
   type DaySummary,
   type EventType,
+  type NewAdjustment,
 } from '@meuponto/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Select, Textarea, TimeInput } from '@/components/ui/field';
 import { useAction } from '@/hooks/use-action';
-import type { NewAdjustment } from '@/lib/api';
+import type { Result } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { timeOf } from '@/lib/dates';
 import { effectiveByType, entryTime, repeatedTypes } from '@/lib/day';
@@ -28,11 +29,13 @@ const MIN_REASON = 5;
 
 interface AdjustmentFormProps {
   day: DaySummary;
+  /** O RH ajusta direto: vale na hora, sem aprovação. Sem isto, vira uma solicitação. */
+  direct?: ((input: NewAdjustment) => Promise<Result<unknown>>) | undefined;
   onBusyChange: (busy: boolean) => void;
   onCreated: () => Promise<void>;
 }
 
-export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormProps) {
+export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: AdjustmentFormProps) {
   const byType = effectiveByType(day);
   const entries = EVENT_TYPES.flatMap((type) => byType[type]);
   const missing = EVENT_TYPES.filter((type) => byType[type].length === 0);
@@ -92,7 +95,7 @@ export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormP
     const input = build();
     if (!input || reasonError || (needsTime && timeError)) return;
     onBusyChange(true);
-    const result = await run(() => window.meuPonto.adjustments.create(input));
+    const result = await run(() => (direct ?? window.meuPonto.adjustments.create)(input));
     onBusyChange(false);
     if (!result.ok) return;
     setEntryId('');
@@ -104,7 +107,11 @@ export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormP
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="space-y-3">
-      <div role="group" aria-label="Tipo de solicitação" className="flex flex-wrap gap-1.5">
+      <div
+        role="group"
+        aria-label={direct ? 'Tipo de ajuste' : 'Tipo de solicitação'}
+        className="flex flex-wrap gap-1.5"
+      >
         {KINDS.map(([value, label]) => (
           <button
             key={value}
@@ -129,7 +136,8 @@ export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormP
       {repeated.map((type) => (
         <Alert key={type} tone="warning">
           Há mais de uma marcação de <strong>{EVENT_LABELS[type]}</strong> neste dia:{' '}
-          {byType[type].map(entryTime).join(' e ')}. Se uma delas é indevida, peça para anular.
+          {byType[type].map(entryTime).join(' e ')}. Se uma delas é indevida,{' '}
+          {direct ? 'anule-a' : 'peça para anular'}.
         </Alert>
       ))}
 
@@ -213,12 +221,14 @@ export function AdjustmentForm({ day, onBusyChange, onCreated }: AdjustmentFormP
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-md flex-1 text-xs text-muted">
-          {kind === 'removal'
-            ? 'A marcação continua guardada e visível. Ela só deixa de valer depois de aprovada a anulação.'
-            : 'A marcação original é preservada. A solicitação só muda o cartão depois de aprovada pelo gestor ou pelo RH.'}
+          {direct
+            ? 'Vale na hora. O registro original é preservado, e o cartão mostra quem ajustou e o motivo.'
+            : kind === 'removal'
+              ? 'A marcação continua guardada e visível. Ela só deixa de valer depois de aprovada a anulação.'
+              : 'A marcação original é preservada. A solicitação só muda o cartão depois de aprovada pelo gestor ou pelo RH.'}
         </p>
         <Button type="submit" loading={busy}>
-          {busy ? 'Enviando...' : 'Solicitar'}
+          {busy ? 'Enviando...' : direct ? 'Salvar ajuste' : 'Solicitar'}
         </Button>
       </div>
     </form>

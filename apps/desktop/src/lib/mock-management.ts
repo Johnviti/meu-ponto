@@ -2,11 +2,13 @@ import {
   buildMonthlyReport,
   effectiveEntries,
   journeyState,
+  nationalHolidays,
   periodForDate,
   SIGNATURE_STATEMENT,
   shiftReference,
   timeToMinutes,
   type AdjustmentRequest,
+  type Calendar,
   type CardStatus,
   type EventType,
   type ManagementScope,
@@ -105,6 +107,13 @@ export function createMockManagement(context: Context): Management {
     trackingStartDate: '2025-03-10',
     isNew: false,
   };
+  const holiday = (date: string, label: string): Calendar['items'][number] => ({
+    ...{ userId: null, name: null, self: false },
+    ...{ from: date, to: date, kind: 'holiday', label },
+  });
+  let calendar: Calendar['items'] = context.fresh
+    ? []
+    : config.exceptions.filter((e) => e.kind === 'holiday').map((e) => holiday(e.date, e.label));
   let company = config.company;
   let configured = !context.fresh;
   const members: Member[] = PEOPLE.map(([name, jobTitle, department, mine, marks, signed], i) => {
@@ -242,7 +251,6 @@ export function createMockManagement(context: Context): Management {
         if (context.offline) return fail('OFFLINE', 'Sem conexão com o servidor.');
         const count = (scope: ManagementScope) =>
           inScope(scope)
-            .filter((m) => m !== self)
             .flatMap((m) => m.adjustments)
             .filter((a) => a.status === 'pending').length;
         return ok({
@@ -363,7 +371,7 @@ export function createMockManagement(context: Context): Management {
               day: m.entries.filter((e) => e.workDate === request.workDate),
               deviceName: 'NOTE-EXEMPLO',
               receivedAt: request.createdAt,
-              canDecide: request.status === 'pending' && m !== self,
+              canDecide: request.status === 'pending',
             })),
         );
         return ok({ items, hasMore: false });
@@ -402,6 +410,42 @@ export function createMockManagement(context: Context): Management {
           );
         return ok(null);
       }),
+    adjustDay: ({ userId, adjustment }) =>
+      changing(userId, (m) => {
+        const target =
+          'timeEntryId' in adjustment
+            ? m.entries.find((e) => e.id === adjustment.timeEntryId)
+            : undefined;
+        const workDate = 'workDate' in adjustment ? adjustment.workDate : target!.workDate;
+        const type =
+          adjustment.kind === 'inclusion' ? adjustment.eventType : (target?.eventType ?? null);
+        const local =
+          'requestedTime' in adjustment ? `${workDate}T${adjustment.requestedTime}:00` : null;
+        const at = new Date().toISOString();
+        m.adjustments.push(
+          requestFor(workDate, {
+            kind: adjustment.kind,
+            reason: adjustment.reason,
+            timeEntryId: target?.id ?? null,
+            eventType: type,
+            requestedLocalDatetime: local,
+            status: 'approved',
+            reviewedBy: me.name,
+            reviewedAt: at,
+            reviewNote: 'Ajuste lançado pelo RH.',
+          }),
+        );
+        if (type && adjustment.kind !== 'justification')
+          m.entries.push(
+            entryAt(workDate, type, local ?? target!.localDatetime, {
+              source: 'adjustment',
+              adjustsEntryId: target?.id ?? null,
+              isVoid: adjustment.kind === 'removal',
+              createdAt: at,
+            }),
+          );
+        return ok(null);
+      }),
     suspicious: ({ reference }) =>
       allowed('hr', () => {
         const { start, end } = reportOf(self, reference).period;
@@ -422,7 +466,7 @@ export function createMockManagement(context: Context): Management {
                   'Chegou com mais de um dia de atraso',
                 ],
                 valid,
-                canVoid: valid && m !== self,
+                canVoid: valid,
               };
             }),
         );
@@ -487,6 +531,7 @@ export function createMockManagement(context: Context): Management {
           company: configured,
           ownProfile: self.person.registration !== '',
           ownSchedule: !self.tracksTime || self.schedule !== null,
+          holidays: calendar.some((i) => i.kind === 'holiday' && i.from >= today()),
           people: !context.fresh || members.some((m) => m.isNew),
         }),
       ),
@@ -537,6 +582,36 @@ export function createMockManagement(context: Context): Management {
     setStatus: ({ userId, status }) =>
       changing(userId, (m) => {
         m.active = status === 'active';
+        return ok(null);
+      }),
+    getCalendar: ({ year }) =>
+      allowed('hr', () =>
+        ok({
+          items: calendar
+            .filter((i) => i.from <= `${year}-12-31` && i.to >= `${year}-01-01`)
+            .sort((a, b) => a.from.localeCompare(b.from)),
+        }),
+      ),
+    addAbsence: (input) =>
+      allowed('hr', () => {
+        const taken = calendar.find(
+          (i) => i.userId === input.userId && i.from <= input.to && i.to >= input.from,
+        );
+        if (taken) return fail('VALIDATION', `Esses dias já estão como "${taken.label}".`);
+        const name = members.find((m) => m.person.id === input.userId)?.person.name ?? null;
+        calendar.push({ ...input, name, self: false });
+        return ok(null);
+      }),
+    removeAbsence: ({ userId, from, to }) =>
+      allowed('hr', () => {
+        calendar = calendar.filter((i) => i.userId !== userId || i.to < from || i.from > to);
+        return ok(null);
+      }),
+    addNationalHolidays: ({ year }) =>
+      allowed('hr', () => {
+        for (const { date, label } of nationalHolidays(year))
+          if (!calendar.some((i) => i.userId === null && i.from <= date && i.to >= date))
+            calendar.push(holiday(date, label));
         return ok(null);
       }),
   };

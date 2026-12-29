@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { MIN_PASSWORD_LENGTH } from '@meuponto/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/field';
+import { Field } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { SlowHint } from '@/components/ui/slow-hint';
 import type { useAction } from '@/hooks/use-action';
 import type { Session } from '@/lib/api';
@@ -44,9 +45,8 @@ export function NewPasswordForm(props: NewPasswordFormProps) {
         error={problem?.field === 'next' ? problem.message : null}
       >
         {(field) => (
-          <Input
+          <PasswordInput
             {...field}
-            type="password"
             required
             autoFocus
             maxLength={200}
@@ -64,9 +64,8 @@ export function NewPasswordForm(props: NewPasswordFormProps) {
         error={problem?.field === 'again' ? problem.message : null}
       >
         {(field) => (
-          <Input
+          <PasswordInput
             {...field}
-            type="password"
             required
             maxLength={200}
             autoComplete="new-password"

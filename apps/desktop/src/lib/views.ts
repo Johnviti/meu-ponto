@@ -1,6 +1,7 @@
 import {
   Building2,
   CalendarDays,
+  CalendarOff,
   ClipboardCheck,
   Clock,
   ContactRound,
@@ -148,6 +149,13 @@ const VIEWS: Views = [
         icon: ContactRound,
         title: 'Pessoas e acessos',
         subtitle: 'Cadastro, jornada, papéis e a quem cada pessoa responde',
+      },
+      {
+        to: '/rh/calendario',
+        label: 'Calendário',
+        icon: CalendarOff,
+        title: 'Feriados e ausências',
+        subtitle: 'Dias em que não se espera marcação: feriados, férias, atestados e folgas',
       },
       {
         to: '/rh/empresa',

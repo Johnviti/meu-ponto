@@ -85,6 +85,5 @@ houver registro só nele, e a notificação do Windows depois de uma hora.
 
 ## Atualização do app
 
-Não há atualização automática: ela depende de um endereço para hospedar as versões. Por ora, instale a versão nova por
-cima; os dados são preservados. Quando houver hospedagem, adicione `electron-updater` e `publish` em
-`apps/desktop/electron-builder.yml`.
+O aplicativo instalado se atualiza sozinho (ver [hospedagem.md](hospedagem.md#5-publicar-uma-versão-do-aplicativo)).
+Instalar por cima também funciona. O banco fica fora da pasta do programa e é preservado nos dois casos.

@@ -16,6 +16,7 @@ import { pageAt, viewsFor } from '@/lib/views';
 import { ErrorBoundary } from './error-boundary';
 import { Sidebar } from './sidebar';
 import { Heading, Topbar } from './topbar';
+import { UpdateBanner } from './update-banner';
 
 /** Separado para que o relógio não redesenhe a página inteira a cada segundo. */
 function Greeting() {
@@ -90,6 +91,7 @@ export function Layout() {
                   mas evite marcar o mesmo horário nos dois.
                 </Alert>
               )}
+              <UpdateBanner />
               {pathname !== '/rh' && <SetupReminder />}
               <ErrorBoundary key={pathname}>
                 <Outlet />

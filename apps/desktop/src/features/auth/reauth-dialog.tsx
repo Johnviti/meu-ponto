@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/field';
+import { Field } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { SlowHint } from '@/components/ui/slow-hint';
 import { useToast } from '@/components/ui/toast';
 import { useAction } from '@/hooks/use-action';
@@ -68,9 +69,8 @@ export function ReauthDialog({ onClose }: { onClose: () => void }) {
         </p>
         <Field label="Senha">
           {(props) => (
-            <Input
+            <PasswordInput
               {...props}
-              type="password"
               required
               autoFocus
               autoComplete="current-password"

@@ -108,6 +108,8 @@ export class FakeServer {
   loseNextPasswordChange = false;
   /** Processa o próximo push, mas a resposta não chega. */
   loseNextPush = false;
+  /** Processa os pushes, mas a resposta nunca chega; só o cancelamento encerra a chamada. */
+  hangPushes = false;
   /** Recusa por id: 'conflict' também grava; 'rejected' não. */
   verdicts = new Map<string, { status: 'conflict' | 'rejected'; reason: string }>();
   pageSize = 100;
@@ -156,6 +158,7 @@ export class FakeServer {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
     const unauthorized = () => json({ code: 'UNAUTHORIZED', message: 'Não autorizado.' }, 401);
 
+    if (pathname === '/health') return json({ status: 'ok' });
     if (pathname === '/auth/login') {
       const { username, password } = loginRequestSchema.parse(body);
       const config = Object.values(this.configs).find((c) => c.user.username === username);
@@ -200,6 +203,10 @@ export class FakeServer {
         this.loseNextPush = false;
         throw new TypeError('connection reset');
       }
+      if (this.hangPushes)
+        return new Promise((_resolve, reject) =>
+          init.signal!.addEventListener('abort', () => reject(new TypeError('aborted'))),
+        );
       return json({ results });
     }
     if (pathname === '/sync/pull') {
@@ -272,6 +279,9 @@ export class Harness {
   vaultAvailable = true;
   apiUrl = 'https://api.exemplo.com';
   networkUp = true;
+  /** Há caminho até o servidor, perceba o Windows ou não. */
+  routeUp = true;
+  attended = false;
   core!: Core;
 
   constructor(local = '2026-12-14T07:58') {
@@ -295,7 +305,9 @@ export class Harness {
             .toString(),
       },
       isOnline: () => this.networkUp,
-      device: { name: 'PC-TESTE', platform: 'win32', appVersion: '0.1.0' },
+      connect: async () => this.routeUp,
+      attended: () => this.attended,
+      device: { name: 'PC-TESTE', platform: 'win32', appVersion: '0.2.0' },
       apiUrl: this.apiUrl,
       random: () => 1,
       ...overrides,
@@ -322,6 +334,17 @@ export class Harness {
   backOnline(): void {
     this.server.online = true;
     this.networkUp = true;
+  }
+
+  /** Wi-Fi conectado, mas sem internet: o Windows não percebe. */
+  dropRoute(): void {
+    this.server.online = false;
+    this.routeUp = false;
+  }
+
+  restoreRoute(): void {
+    this.server.online = true;
+    this.routeUp = true;
   }
 
   async login(name: 'ana' | 'bia' = 'ana'): Promise<void> {

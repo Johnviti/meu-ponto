@@ -4,6 +4,7 @@ import { DeskIllustration } from '@/components/desk-illustration';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { SlowHint } from '@/components/ui/slow-hint';
 import { useAction } from '@/hooks/use-action';
 import { useSessionQuery } from '@/hooks/use-session';
@@ -84,9 +85,8 @@ export function LoginPage() {
               </Field>
               <Field label="Senha">
                 {(props) => (
-                  <Input
+                  <PasswordInput
                     {...props}
-                    type="password"
                     required
                     autoComplete="current-password"
                     value={password}

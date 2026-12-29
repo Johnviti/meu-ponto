@@ -3,7 +3,8 @@ import { FileSignature } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
-import { Field, Input } from '@/components/ui/field';
+import { Field } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { useAction } from '@/hooks/use-action';
 import type { ReportDetail } from '@/lib/api';
 import { formatReference } from '@/lib/dates';
@@ -50,9 +51,8 @@ export function SignForm({ detail, onSigned, onChanged }: SignFormProps) {
         </label>
         <Field label="Sua senha" hint="A mesma do acesso. Funciona sem internet.">
           {(props) => (
-            <Input
+            <PasswordInput
               {...props}
-              type="password"
               required
               autoComplete="current-password"
               value={password}

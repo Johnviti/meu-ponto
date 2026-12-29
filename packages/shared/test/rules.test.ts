@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatCnpj,
   isCnpj,
-  availableActions, buildMonthlyReport, canonicalReportJson, effectiveEntries, formatMinutes, journeyState, localDateTimeSchema, localToUtc,
+  nationalHolidays,
+  availableActions, buildMonthlyReport, canonicalReportJson, effectiveEntries, formatMinutes, isBreakPending, journeyState, localDateTimeSchema, localToUtc,
   periodForDate, periodOf, resolveWorkDate, summarizeDay, toLocal, type EventType, type RemoteConfig, type TimeEntry,
 } from '../src/index.js';
 
@@ -48,6 +49,14 @@ describe('estado da jornada', () => {
     const d = day('2026-11-10', ['08:00', '12:00', '13:00', '17:00']);
     expect([0, 1, 2, 3, 4].map((k) => journeyState(d.slice(0, k)))).toEqual(['not_started', 'working', 'on_break', 'working', 'closed']);
     expect([0, 1, 2, 3, 4].map((k) => availableActions(d.slice(0, k)))).toEqual([['clock_in'], ['break_start', 'clock_out'], ['break_end'], ['clock_out'], []]);
+  });
+  it('cobra o almoço só depois da entrada e em dia com almoço previsto', () => {
+    const d = day('2026-11-10', ['08:00', '14:20', '15:20', '18:00']);
+    const pending = (k: number, breakStart: string | null, breakEnd: string | null) =>
+      isBreakPending(availableActions(d.slice(0, k)), { breakStart, breakEnd });
+    expect([0, 1, 2, 3, 4].map((k) => pending(k, '12:00', '13:00'))).toEqual([false, true, false, false, false]);
+    expect(pending(1, null, null)).toBe(false);
+    expect(pending(1, '12:00', '12:00')).toBe(false);
   });
   it('mantém a jornada após a meia-noite, mas não uma esquecida', () => {
     const late = [entry('clock_in', '2026-11-10T18:00')];
@@ -163,5 +172,22 @@ describe('CNPJ', () => {
       '11.222.333/0001',
       '11.222.333/0001-81',
     ]);
+  });
+});
+
+describe('feriados nacionais', () => {
+  it('traz os dez do ano em ordem, com a Sexta-feira Santa móvel', () => {
+    const friday = (year: number) =>
+      nationalHolidays(year).find((h) => h.label === 'Sexta-feira Santa')!.date;
+    expect([2024, 2025, 2026, 2027, 2038].map(friday)).toEqual([
+      '2024-03-29',
+      '2025-04-18',
+      '2026-04-03',
+      '2027-03-26',
+      '2038-04-23',
+    ]);
+    const dates = nationalHolidays(2027).map((h) => h.date);
+    expect(dates).toHaveLength(10);
+    expect(dates).toEqual([...dates].sort());
   });
 });

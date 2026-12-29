@@ -66,6 +66,11 @@ export class MainWindow {
     return this.window;
   }
 
+  /** Alguém pode estar vendo a janela agora. */
+  get onScreen(): boolean {
+    return !!this.window?.isVisible() && !this.window.isMinimized();
+  }
+
   /** Mostra a janela, criando se preciso, e opcionalmente navega. */
   show(route?: string): void {
     this.options.onShow();

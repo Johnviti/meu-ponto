@@ -309,7 +309,7 @@ export function createMockApi(): MeuPontoApi {
     startWithWindows: true,
     closeToTray: true,
     notificationsEnabled: true,
-    reminderMinutes: 5,
+    reminderMinutes: 15,
   };
   let lastSyncAt: string | null = new Date(Date.now() - 4 * 60_000).toISOString();
   let running = false;
@@ -733,13 +733,16 @@ export function createMockApi(): MeuPontoApi {
       },
     },
     app: {
-      getVersion: async () => ok('0.1.0'),
+      getVersion: async () => ok('0.2.0'),
+      getUpdate: async () => ok(flags.has('atualizacao') ? '0.3.0' : null),
+      installUpdate: async () => ok(null),
       quit: async () => ok(null),
     },
     events: {
       onSyncState: (listener) => subscribe(listeners.sync, listener),
       onDataChanged: (listener) => subscribe(listeners.data, listener),
       onNavigate: () => () => undefined,
+      onUpdateReady: () => () => undefined,
     },
   };
 }

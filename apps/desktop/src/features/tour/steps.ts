@@ -180,7 +180,11 @@ function managed(scope: 'team' | 'hr', tracksTime: boolean): TourStep[] {
     {
       inner: true,
       title: 'O cartão de cada pessoa',
-      text: 'O resumo do período ao lado do documento completo. Troque de mês lá em cima ou salve em PDF.',
+      text:
+        'O resumo do período ao lado do documento completo. Troque de mês lá em cima ou salve em PDF.' +
+        (base === '/rh'
+          ? ' Alguém esqueceu de marcar? "Ajustar um dia" acerta na hora, com o motivo.'
+          : ''),
       target: 'person-summary',
     },
     open(
@@ -227,6 +231,13 @@ const HR_ONLY: TourStep[] = [
     title: 'Papéis e equipes',
     text: 'Nesta lista você muda os dados, a jornada, os papéis de cada um e a quem a pessoa responde. Quem não tem gestor é atendido pelo RH.',
     target: 'staff',
+  },
+  open('/rh/calendario', 'o Calendário', 'Feriados, férias, atestados e folgas. Clique no menu.'),
+  {
+    path: '/rh/calendario',
+    title: 'Dias sem marcação',
+    text: 'Um botão cadastra os feriados nacionais do ano. Férias, atestados e folgas entram em "Registrar": nesses dias ninguém é cobrado pela marcação.',
+    target: 'calendar',
   },
   open('/rh/empresa', 'a Empresa', 'A última tela só do RH. Clique no menu.'),
   {

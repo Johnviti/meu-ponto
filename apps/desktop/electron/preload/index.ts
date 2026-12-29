@@ -35,6 +35,7 @@ const api: MeuPontoApi = {
     onSyncState: subscribe(EVENTS.syncState),
     onDataChanged: subscribe(EVENTS.dataChanged),
     onNavigate: subscribe(EVENTS.navigate),
+    onUpdateReady: subscribe(EVENTS.updateReady),
   },
 };
 

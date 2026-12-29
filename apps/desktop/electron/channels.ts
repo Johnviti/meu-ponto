@@ -30,15 +30,21 @@ export const METHODS = {
     setSchedule: true,
     resetPassword: true,
     setStatus: true,
+    getCalendar: true,
+    addAbsence: true,
+    removeAbsence: true,
+    addNationalHolidays: true,
+    adjustDay: true,
   },
   sync: { getState: true, listItems: true, syncNow: true },
   backup: { getState: true, openFolder: true },
   settings: { get: true, update: true },
-  app: { getVersion: true, quit: true },
+  app: { getVersion: true, quit: true, getUpdate: true, installUpdate: true },
 } satisfies { [G in keyof Invocable]: Record<keyof Invocable[G], true> };
 
 export const EVENTS = {
   syncState: 'event:sync-state',
   dataChanged: 'event:data-changed',
   navigate: 'event:navigate',
+  updateReady: 'event:update-ready',
 } as const;

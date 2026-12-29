@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
+  calendarSchema,
   companyDetailsSchema,
   initialPasswordSchema,
   setupSchema,
   staffSchema,
+  type NewAbsence,
   type NewPerson,
   type ProfileInput,
   type Role,
@@ -89,8 +91,10 @@ it('só o RH chega ao cadastro, e perder o papel vale na hora', async () => {
   await api.http().get('/management/hr/setup').expect(401);
   const target = `staff/${collaborator.id}`;
   for (const s of [collaborator, manager]) {
-    for (const path of ['setup', 'company'])
+    for (const path of ['setup', 'company', 'calendar?year=2027'])
       expect((await get(s, path)).body.code, path).toBe('FORBIDDEN');
+    for (const path of ['calendar', 'calendar/remove', 'calendar/national'])
+      expect((await post(s, path)).body.code, path).toBe('FORBIDDEN');
     for (const path of ['company', 'staff', `${target}/profile`, `${target}/schedule`])
       expect((await post(s, path)).body.code, path).toBe('FORBIDDEN');
     for (const path of [`${target}/password`, `${target}/status`])
@@ -138,6 +142,7 @@ describe('primeira configuração', () => {
         company: false,
         ownProfile: false,
         ownSchedule: false,
+        holidays: false,
         people: false,
       });
       expect((await call('get', 'company')).body).toMatchObject({ configured: false });
@@ -151,10 +156,12 @@ describe('primeira configuração', () => {
       await call('post', `staff/${id}/profile`, profile()).expect(200);
       await call('post', `staff/${id}/schedule`, SCHEDULE).expect(200);
       await call('post', 'staff', newPerson({ managerId: id })).expect(200);
+      await call('post', 'calendar/national', { year: new Date().getFullYear() + 1 }).expect(200);
       expect(await setup()).toEqual({
         company: true,
         ownProfile: true,
         ownSchedule: true,
+        holidays: true,
         people: true,
       });
       expect(companyDetailsSchema.parse((await call('get', 'company')).body)).toMatchObject({
@@ -366,4 +373,92 @@ it('para quem não bate ponto, a jornada não fica pendente', async () => {
   await setTimeTracking(api.db, hr.username, null);
   await api.db.query('delete from work_schedules where user_id = $1', [hr.id]);
   expect((await get(hr, 'setup')).body).toMatchObject({ ownSchedule: true });
+});
+
+describe('calendário', () => {
+  const calendar = async (hr: Session, year: number) =>
+    calendarSchema.parse((await get(hr, `calendar?year=${year}`).expect(200)).body).items;
+  const vacation = (userId: string, extra: Partial<NewAbsence> = {}): NewAbsence => ({
+    ...{ userId, from: '2031-12-20', to: '2032-01-08', kind: 'leave', label: 'Férias' },
+    ...extra,
+  });
+
+  it('férias aparecem inteiras nos dois anos, chegam à pessoa e saem de uma vez', async () => {
+    const hr = await person(['hr']);
+    const target = await person();
+    await post(hr, 'calendar', vacation(target.id)).expect(200);
+    for (const year of [2031, 2032])
+      expect((await calendar(hr, year)).filter((i) => i.userId === target.id)).toEqual([
+        { ...vacation(target.id), name: 'Pessoa Teste', self: false },
+      ]);
+    const pull = () => api.http().get('/sync/pull').set('Authorization', target.bearer).expect(200);
+    const mine = async () =>
+      (await pull()).body.config.exceptions.filter((e: { label: string }) => e.label === 'Férias');
+    expect(await mine()).toHaveLength(20);
+
+    const overlap = await post(
+      hr,
+      'calendar',
+      vacation(target.id, { from: '2032-01-08', to: '2032-01-12', label: 'Atestado médico' }),
+    );
+    expect(overlap.status).toBe(409);
+    expect(overlap.body.message).toContain('08/01/2032 já está como "Férias"');
+    expect(await mine()).toHaveLength(20);
+
+    const days = { userId: target.id, from: '2031-12-20', to: '2032-01-08' };
+    await post(hr, 'calendar/remove', days).expect(200);
+    expect(await mine()).toEqual([]);
+    await post(hr, 'calendar/remove', days).expect(404);
+    const logs = await api.db.query<{ action: string; actor_id: string }>(
+      "select action, actor_id from audit_logs where user_id = $1 and action like 'exception.%' order by id",
+      [target.id],
+    );
+    expect(logs).toEqual([
+      { action: 'exception.add', actor_id: hr.id },
+      { action: 'exception.remove', actor_id: hr.id },
+    ]);
+  });
+
+  it('feriados nacionais completam o ano sem trocar o que já existe', async () => {
+    const hr = await person(['hr']);
+    const own = { userId: null, from: '2033-04-21', to: '2033-04-21' };
+    await post(hr, 'calendar', { ...own, kind: 'day_off', label: 'Folga da empresa' }).expect(200);
+    for (let i = 0; i < 2; i++) await post(hr, 'calendar/national', { year: 2033 }).expect(200);
+    const items = await calendar(hr, 2033);
+    expect(items).toHaveLength(10);
+    expect(items.find((i) => i.from === '2033-04-21')).toMatchObject({ label: 'Folga da empresa' });
+    expect(items[0]).toMatchObject({ from: '2033-01-01', kind: 'holiday', userId: null });
+  });
+
+  it('recusa o que não faz sentido, e o próprio afastamento', async () => {
+    const hr = await person(['hr']);
+    const target = await person();
+    const status = async (absence: NewAbsence) => (await post(hr, 'calendar', absence)).status;
+    expect(await status(vacation(target.id, { to: '2031-12-19' }))).toBe(400);
+    expect(await status(vacation(target.id, { to: '2033-12-20' }))).toBe(400);
+    expect(await status(vacation(target.id, { kind: 'holiday' }))).toBe(400);
+    expect(await status(vacation(target.id, { userId: null }))).toBe(400);
+    expect(await status(vacation(randomUUID()))).toBe(404);
+    expect((await post(hr, 'calendar', vacation(hr.id))).body.code).toBe('OWN_RECORD');
+    expect((await post(hr, 'calendar/remove', vacation(hr.id))).body.code).toBe('OWN_RECORD');
+    await setTimeTracking(api.db, (await usernameOf(target.id))!, null);
+    expect(await status(vacation(target.id))).toBe(409);
+  });
+});
+
+const usernameOf = async (id: string) =>
+  (await api.db.query<{ username: string }>('select username from users where id = $1', [id]))[0]
+    ?.username;
+
+it('as atualizações vão para onde estão publicadas, e só os arquivos do aplicativo', async () => {
+  for (const file of [
+    'latest.yml',
+    'Meu-Ponto-Setup-0.2.0.exe',
+    'Meu-Ponto-Setup-0.2.0.exe.blockmap',
+  ])
+    expect((await api.http().get(`/updates/${file}`).expect(302)).headers.location).toBe(
+      `https://versoes.exemplo.com/ultima/${file}`,
+    );
+  for (const file of ['outro.exe', '..%2f..%2fsegredo', 'latest.yml%0d%0aX: y'])
+    await api.http().get(`/updates/${file}`).expect(404);
 });

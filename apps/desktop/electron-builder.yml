@@ -29,4 +29,9 @@ nsis:
   installerLanguages: [pt_BR]
   language: '1046'
   artifactName: Meu-Ponto-Setup-${version}.${ext}
-publish: null
+# Só a API: ela diz de onde baixar (UPDATES_URL), e isso pode mudar sem reinstalar nada.
+publish:
+  provider: generic
+  url: ${env.MEUPONTO_API_URL}/updates
+  # O GitHub recusa vários trechos no mesmo pedido (501); sem isto, toda atualização baixaria o instalador inteiro.
+  useMultipleRangeRequest: false

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import {
   EVENT_LABELS,
   OCCURRENCE_LABELS,
@@ -25,12 +25,19 @@ import { AdjustmentForm } from './adjustment-form';
 
 interface DayDialogProps {
   day: DaySummary;
-  syncStatus: Record<string, SyncStatus>;
+  /** Só do próprio computador; no ponto dos outros tudo já está no servidor. */
+  syncStatus?: Record<string, SyncStatus>;
+  /** Presente quando é o RH ajustando, e não a pessoa pedindo. */
+  direct?: ComponentProps<typeof AdjustmentForm>['direct'];
+  /** Acima dos dados do dia. */
+  header?: ReactNode;
+  title?: string;
   onCreated: () => Promise<void>;
   onClose: () => void;
 }
 
-export function DayDialog({ day, syncStatus, onCreated, onClose }: DayDialogProps) {
+export function DayDialog(props: DayDialogProps) {
+  const { day, syncStatus = {}, direct, header, onCreated, onClose } = props;
   const [created, setCreated] = useState(false);
   const [busy, setBusy] = useState(false);
   const voided = voidedEntries(day);
@@ -41,7 +48,7 @@ export function DayDialog({ day, syncStatus, onCreated, onClose }: DayDialogProp
       wide
       busy={busy}
       onClose={onClose}
-      title={`${formatDate(day.date)} ${weekdayShort(day.date)}.`}
+      title={props.title ?? `${formatDate(day.date)} ${weekdayShort(day.date)}.`}
       footer={
         <Button variant="outline" onClick={onClose} disabled={busy}>
           Fechar
@@ -49,6 +56,7 @@ export function DayDialog({ day, syncStatus, onCreated, onClose }: DayDialogProp
       }
     >
       <div className="space-y-5">
+        {header}
         <dl className="flex flex-wrap gap-x-8 gap-y-2">
           <Fact label="Trabalhadas">{formatHours(day.workedMinutes)}</Fact>
           <Fact label="Previstas">{formatHours(day.expectedMinutes)}</Fact>
@@ -108,18 +116,20 @@ export function DayDialog({ day, syncStatus, onCreated, onClose }: DayDialogProp
             live
             action={
               <Button variant="outline" size="sm" onClick={() => setCreated(false)}>
-                Fazer outra
+                {direct ? 'Fazer outro' : 'Fazer outra'}
               </Button>
             }
           >
-            Solicitação registrada e salva neste computador. Ela vale depois da aprovação do gestor
-            ou do RH.
+            {direct
+              ? 'Ajuste salvo. Ele já vale no cartão.'
+              : 'Solicitação registrada e salva neste computador. Ela vale depois da aprovação do gestor ou do RH.'}
           </Alert>
         )}
         {canRequest && !created && (
-          <Section title="Nova solicitação">
+          <Section title={direct ? 'Novo ajuste' : 'Nova solicitação'}>
             <AdjustmentForm
               day={day}
+              direct={direct}
               onBusyChange={setBusy}
               onCreated={async () => {
                 setCreated(true);

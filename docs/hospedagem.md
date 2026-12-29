@@ -70,6 +70,48 @@ $env:MEUPONTO_API_URL = 'https://<serviço>.onrender.com'
 pnpm run dist
 ```
 
+O instalador não tem assinatura digital. Por isso o Windows avisa que o editor é desconhecido: a pessoa clica em **Mais
+informações > Executar assim mesmo**. O aviso só some com um certificado de código, que é pago.
+
+O aplicativo abre com o Windows, escondido na bandeja. Cada pessoa pode desligar isso em **Preferências**.
+
+## 5. Publicar uma versão do aplicativo
+
+A partir da 0.2.0 o aplicativo se atualiza sozinho: procura versão nova ao abrir e a cada 6 horas, baixa e mostra
+**Atualizar agora**. Sem o clique, ela entra quando o aplicativo for encerrado ou quando ele estiver escondido e ninguém
+estiver usando o computador. Quem tem a 0.1.0 precisa instalar a 0.2.0 à mão, uma vez.
+
+1. Se a API mudou, publique-a primeiro.
+2. Suba a versão, igual nos dois arquivos: `package.json` e `apps/desktop/package.json`. Ela precisa ser maior que a
+   anterior.
+3. Gere o instalador com `MEUPONTO_API_URL`, como na etapa 4.
+4. No GitHub, crie uma Release com a tag `vX.Y.Z` e envie estes três arquivos de `apps/desktop/release`, sem mudar os
+   nomes:
+   - `Meu-Ponto-Setup-X.Y.Z.exe`
+   - `Meu-Ponto-Setup-X.Y.Z.exe.blockmap`
+   - `latest.yml`
+5. Publique como **Latest release**. Rascunho e _pre-release_ não chegam a ninguém.
+6. Abra `https://<serviço>.onrender.com/updates/latest.yml`: deve baixar um arquivo com a versão nova.
+
+Os três arquivos precisam ser da mesma geração. Se o instalador não bater com o `latest.yml`, o aplicativo recusa a
+atualização e continua na versão atual.
+
+O `.blockmap` permite baixar só o que mudou. Enviar também o da versão anterior é opcional e deixa menor a primeira
+atualização de cada computador.
+
+### De onde as versões vêm
+
+O aplicativo só conhece a API, em `/updates`. Ela redireciona para `UPDATES_URL`; sem essa variável, vale o endereço das
+Releases deste repositório, definido em [config.ts](../apps/api/src/config.ts).
+
+Se este repositório ficar privado, os computadores deixam de conseguir baixar. Nesse caso:
+
+1. Crie um repositório público só para os instaladores, sem código, e publique as Releases nele.
+2. No Render, em **Environment**, defina `UPDATES_URL` como
+   `https://github.com/<conta>/<repositório>/releases/latest/download`.
+
+Não é preciso reinstalar nada.
+
 ## Cópia do banco central
 
 O Neon gratuito só volta 6 horas no tempo. Uma vez por semana, com o Docker aberto, em uma pasta segura **fora do

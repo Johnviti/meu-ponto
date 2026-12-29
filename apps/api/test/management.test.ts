@@ -197,18 +197,22 @@ describe('decisão de solicitações', () => {
     });
   });
 
-  it('ninguém decide o próprio pedido, nem o RH', async () => {
+  it('só o RH decide o próprio pedido, e o nome dele fica registrado', async () => {
     const hr = await person(['hr', 'manager']);
     const id = await correction(hr);
     const { items } = (await get(hr, 'hr/adjustments?list=pending')).body;
     expect(items.find((i: { request: { id: string } }) => i.request.id === id).canDecide).toBe(
-      false,
+      true,
     );
-    const refused = await post(hr, `hr/adjustments/${id}/decision`, { decision: 'approved' });
+    // Na visão de gestor o próprio pedido continua fora de alcance.
+    const refused = await post(hr, `team/adjustments/${id}/decision`, { decision: 'approved' });
     expect([refused.status, refused.body.code]).toEqual([403, 'OWN_RECORD']);
     expect((await hr.pull()).adjustments[0]!.request.status).toBe('pending');
-    const other = await person(['hr']);
-    await post(other, `hr/adjustments/${id}/decision`, { decision: 'approved' }).expect(200);
+    await post(hr, `hr/adjustments/${id}/decision`, { decision: 'approved' }).expect(200);
+    expect((await hr.pull()).adjustments[0]!.request).toMatchObject({
+      status: 'approved',
+      reviewedBy: 'Pessoa Teste',
+    });
   });
 
   it('gestor e RH ao mesmo tempo: só a primeira decisão vale', async () => {
@@ -256,7 +260,7 @@ describe('RH', () => {
     expect(await statusOf()).toMatchObject({ status: 'outdated', detail: 'dia 10/11/2026' });
   });
 
-  it('anula uma marcação suspeita com motivo, menos a própria', async () => {
+  it('anula com motivo uma marcação suspeita, de outra pessoa ou a própria', async () => {
     const { member, hr } = await company();
     const own = hr.entry('clock_in', '2026-11-10T08:00', { clockSuspect: true });
     await hr.push(own);
@@ -266,13 +270,80 @@ describe('RH', () => {
       suspiciousEntriesSchema.parse((await get(hr, 'hr/suspicious?reference=2026-11')).body).items;
     const find = async (id: string) => (await list()).find((i) => i.id === id)!;
     expect(await find(entry.payload.id)).toMatchObject({ valid: true, canVoid: true });
-    expect(await find(own.payload.id)).toMatchObject({ valid: true, canVoid: false });
+    expect(await find(own.payload.id)).toMatchObject({ valid: true, canVoid: true });
 
     await post(hr, `hr/entries/${entry.payload.id}/void`, { reason: 'x' }).expect(400);
-    await post(hr, `hr/entries/${own.payload.id}/void`, { reason: 'Era engano' }).expect(403);
+    await post(hr, `hr/entries/${own.payload.id}/void`, { reason: 'Era engano' }).expect(200);
     await post(hr, `hr/entries/${entry.payload.id}/void`, { reason: 'Era engano' }).expect(200);
     expect(await find(entry.payload.id)).toMatchObject({ valid: false, canVoid: false });
     await post(hr, `hr/entries/${entry.payload.id}/void`, { reason: 'Era engano' }).expect(409);
+  });
+
+  it('acerta direto o dia de outra pessoa ou o próprio, guardando o original', async () => {
+    const { manager, member, outsider, hr } = await company();
+    const inclusion = (eventType: string, requestedTime: string, workDate = '2026-11-10') => ({
+      ...{ kind: 'inclusion', reason: 'Esqueceu de marcar' },
+      ...{ workDate, eventType, requestedTime },
+    });
+    const adjust = (id: string, body: object) => post(hr, `hr/people/${id}/adjustments`, body);
+
+    for (const s of [member, hr]) {
+      const start = s.entry('clock_in', '2026-11-10T09:00');
+      await s.push(start);
+      await adjust(s.id, inclusion('clock_out', '17:00')).expect(200);
+      await adjust(s.id, {
+        ...{ kind: 'correction', timeEntryId: start.payload.id },
+        ...{ requestedTime: '08:00', reason: 'Computador demorou a ligar' },
+      }).expect(200);
+      const { entries, adjustments } = await s.pull();
+      expect(entries.map((e) => e.entry.localDatetime.slice(11, 16)).sort()).toEqual([
+        '08:00',
+        '09:00',
+        '17:00',
+      ]);
+      expect(adjustments).toHaveLength(2);
+      for (const { request } of adjustments)
+        expect(request).toMatchObject({
+          ...{ status: 'approved', reviewedBy: 'Pessoa Teste' },
+          reviewNote: 'Ajuste lançado pelo RH.',
+        });
+      const logs = await api.db.query<{ actor_id: string }>(
+        "select actor_id from audit_logs where user_id = $1 and action = 'adjustment.direct'",
+        [s.id],
+      );
+      expect(logs.map((l) => l.actor_id)).toEqual([hr.id, hr.id]);
+    }
+
+    const message = async (r: ReturnType<typeof adjust>) => {
+      const { status, body } = await r;
+      return `${status} ${body.message}`;
+    };
+    expect(await message(adjust(member.id, inclusion('clock_in', '07:00')))).toMatch(/409 .*Já/);
+    expect(await message(adjust(member.id, inclusion('clock_in', '08:00', '2030-01-02')))).toMatch(
+      /409 .*futuro/,
+    );
+    // Não alcança a marcação de uma pessoa pelo cadastro de outra.
+    const [mine] = (await member.pull()).entries;
+    expect(
+      await message(
+        adjust(outsider.id, { kind: 'removal', timeEntryId: mine!.entry.id, reason: 'Trocado' }),
+      ),
+    ).toMatch(/409 Marcação não encontrada/);
+    // O pedido em aberto é decidido, não atropelado.
+    const waiting = await correction(outsider);
+    const { request } = (await outsider.pull()).adjustments.find((a) => a.request.id === waiting)!;
+    expect(
+      await message(
+        adjust(outsider.id, {
+          ...{ kind: 'correction', timeEntryId: request.timeEntryId },
+          ...{ requestedTime: '08:30', reason: 'Outro horário' },
+        }),
+      ),
+    ).toMatch(/409 .*em aberto.*Solicitações/);
+
+    const body = inclusion('break_start', '12:00');
+    await post(manager, `hr/people/${member.id}/adjustments`, body).expect(403);
+    await post(manager, `team/people/${member.id}/adjustments`, body).expect(404);
   });
 
   it('define papéis e gestor, sem deixar equipe órfã nem mexer no próprio acesso', async () => {

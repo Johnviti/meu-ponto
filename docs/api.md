@@ -34,16 +34,17 @@ banco embutido: com `DATABASE_URL` definido ou `NODE_ENV=production`, é recusad
 
 Lidas do ambiente ou do `.env` da raiz (o ambiente tem prioridade).
 
-| Variável            | Padrão             | Uso                                                                                                            |
-| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`          |                    | `production` exige `DATABASE_URL`                                                                              |
-| `PORT`              | `3333`             | Porta HTTP                                                                                                     |
-| `HOST`              | `127.0.0.1`        | Endereço em que a API escuta, também em produção. Ver [Rede](#rede)                                            |
-| `DATABASE_URL`      | PGlite             | PostgreSQL 14 ou mais novo                                                                                     |
-| `JWT_SECRET`        | gerado             | Obrigatório, com 32+ caracteres, sempre que houver `DATABASE_URL`. Com PGlite é gerado e guardado em `.pglite` |
-| `DEVICE_POLICY`     | `warn`             | `block` recusa o login em um segundo computador                                                                |
-| `TRUST_PROXY`       | `0`                | Quantos proxies há na frente da API. Ver [Rede](#rede)                                                         |
-| `MEUPONTO_DATA_DIR` | `apps/api/.pglite` | Outra pasta para o PGlite                                                                                      |
+| Variável            | Padrão             | Uso                                                                                                                   |
+| ------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`          |                    | `production` exige `DATABASE_URL`                                                                                     |
+| `PORT`              | `3333`             | Porta HTTP                                                                                                            |
+| `HOST`              | `127.0.0.1`        | Endereço em que a API escuta, também em produção. Ver [Rede](#rede)                                                   |
+| `DATABASE_URL`      | PGlite             | PostgreSQL 14 ou mais novo                                                                                            |
+| `JWT_SECRET`        | gerado             | Obrigatório, com 32+ caracteres, sempre que houver `DATABASE_URL`. Com PGlite é gerado e guardado em `.pglite`        |
+| `DEVICE_POLICY`     | `warn`             | `block` recusa o login em um segundo computador                                                                       |
+| `TRUST_PROXY`       | `0`                | Quantos proxies há na frente da API. Ver [Rede](#rede)                                                                |
+| `UPDATES_URL`       | Releases do GitHub | Pasta `https` com a última versão do aplicativo. Ver [Atualização](hospedagem.md#5-publicar-uma-versão-do-aplicativo) |
+| `MEUPONTO_DATA_DIR` | `apps/api/.pglite` | Outra pasta para o PGlite                                                                                             |
 
 A pasta `database/remote/migrations` precisa ir
 junto com `apps/api/dist`, na mesma estrutura do repositório.
@@ -67,44 +68,58 @@ caminho até o cliente precisa de HTTPS:
 Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os formatos estão em
 `packages/shared/src/schemas`.
 
-| Rota                     | Corpo / resposta                                                              |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `GET /health`            | `{ "status": "ok" }` se o processo está de pé; não consulta o banco           |
-| `GET /health/database`   | O mesmo, consultando o banco; 503 se ele não responder                        |
-| `POST /auth/login`       | `loginRequestSchema` → `loginResponseSchema`                                  |
-| `POST /auth/password`    | `passwordChangeSchema` → `loginResponseSchema`: troca a senha e já entra      |
-| `POST /auth/refresh`     | `refreshRequestSchema` → `tokensSchema`                                       |
-| `POST /auth/logout`      | `{ refreshToken }` → 204, mesmo com token desconhecido                        |
-| `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                          |
-| `GET /sync/pull?cursor=` | `Bearer`; → `pullResponseSchema`. Repita com o novo cursor enquanto `hasMore` |
+| Rota                     | Corpo / resposta                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`            | `{ "status": "ok" }` se o processo está de pé; não consulta o banco                                                 |
+| `GET /health/database`   | O mesmo, consultando o banco; 503 se ele não responder                                                              |
+| `GET /updates/:file`     | Sem login; 302 para `UPDATES_URL`. Só `latest.yml`, `Meu-Ponto-Setup-X.Y.Z.exe` e o `.blockmap` dele; o resto é 404 |
+| `POST /auth/login`       | `loginRequestSchema` → `loginResponseSchema`                                                                        |
+| `POST /auth/password`    | `passwordChangeSchema` → `loginResponseSchema`: troca a senha e já entra                                            |
+| `POST /auth/refresh`     | `refreshRequestSchema` → `tokensSchema`                                                                             |
+| `POST /auth/logout`      | `{ refreshToken }` → 204, mesmo com token desconhecido                                                              |
+| `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                                                                |
+| `GET /sync/pull?cursor=` | `Bearer`; → `pullResponseSchema`. Repita com o novo cursor enquanto `hasMore`                                       |
 
 Gestor e RH, sempre com `Bearer`. `:scope` é `team` (exige o papel `manager`; só quem responde a ele) ou `hr` (exige
 `hr`; todos). Os formatos estão em `packages/shared/src/schemas/management.ts`.
 
-| Rota                                                | Corpo / resposta                                   |
-| --------------------------------------------------- | -------------------------------------------------- |
-| `GET /management/pending`                           | Pedidos que esperam decisão em cada visão          |
-| `GET /management/:scope/overview`                   | Situação de agora e totais do período em curso     |
-| `GET /management/:scope/cards?reference=`           | Situação das assinaturas do período                |
-| `GET /management/:scope/people/:id/card?reference=` | O cartão de uma pessoa; sem `reference`, o atual   |
-| `GET /management/:scope/adjustments?list=`          | `pending` ou `decided`                             |
-| `POST /management/:scope/adjustments/:id/decision`  | `{ decision, note }`; `note` obrigatória na recusa |
-| `GET /management/hr/suspicious?reference=`          | Marcações para conferir                            |
-| `POST /management/hr/entries/:id/void`              | `{ reason }`                                       |
-| `GET /management/hr/staff`                          | Cadastro, papéis, gestor e jornada de cada um      |
-| `POST /management/hr/staff/:id/access`              | `{ roles, managerId }`                             |
-| `GET /management/hr/setup`                          | O que falta cadastrar para começar a usar          |
-| `GET /management/hr/company`                        | Empresa, e quantos cartões já foram assinados      |
-| `POST /management/hr/company`                       | `companyInputSchema`                               |
-| `POST /management/hr/staff`                         | `newPersonSchema` → `initialPasswordSchema`        |
-| `POST /management/hr/staff/:id/profile`             | `profileInputSchema`                               |
-| `POST /management/hr/staff/:id/schedule`            | `scheduleInputSchema`                              |
-| `POST /management/hr/staff/:id/password`            | Outra senha inicial; encerra as sessões da pessoa  |
-| `POST /management/hr/staff/:id/status`              | `{ status }`: `active` ou `inactive`               |
+| Rota                                                | Corpo / resposta                                        |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| `GET /management/pending`                           | Pedidos que esperam decisão em cada visão               |
+| `GET /management/:scope/overview`                   | Situação de agora e totais do período em curso          |
+| `GET /management/:scope/cards?reference=`           | Situação das assinaturas do período                     |
+| `GET /management/:scope/people/:id/card?reference=` | O cartão de uma pessoa; sem `reference`, o atual        |
+| `GET /management/:scope/adjustments?list=`          | `pending` ou `decided`                                  |
+| `POST /management/:scope/adjustments/:id/decision`  | `{ decision, note }`; `note` obrigatória na recusa      |
+| `GET /management/hr/suspicious?reference=`          | Marcações para conferir                                 |
+| `POST /management/hr/people/:id/adjustments`        | `newAdjustmentSchema`: ajuste já aprovado, com motivo   |
+| `POST /management/hr/entries/:id/void`              | `{ reason }`                                            |
+| `GET /management/hr/staff`                          | Cadastro, papéis, gestor e jornada de cada um           |
+| `POST /management/hr/staff/:id/access`              | `{ roles, managerId }`                                  |
+| `GET /management/hr/setup`                          | O que falta cadastrar para começar a usar               |
+| `GET /management/hr/company`                        | Empresa, e quantos cartões já foram assinados           |
+| `POST /management/hr/company`                       | `companyInputSchema`                                    |
+| `POST /management/hr/staff`                         | `newPersonSchema` → `initialPasswordSchema`             |
+| `POST /management/hr/staff/:id/profile`             | `profileInputSchema`                                    |
+| `POST /management/hr/staff/:id/schedule`            | `scheduleInputSchema`                                   |
+| `POST /management/hr/staff/:id/password`            | Outra senha inicial; encerra as sessões da pessoa       |
+| `POST /management/hr/staff/:id/status`              | `{ status }`: `active` ou `inactive`                    |
+| `GET /management/hr/calendar?year=`                 | `calendarSchema`: feriados e ausências do ano           |
+| `POST /management/hr/calendar`                      | `newAbsenceSchema`; 409 se algum dia já estiver ocupado |
+| `POST /management/hr/calendar/remove`               | `absenceDaysSchema`: `{ userId, from, to }`             |
+| `POST /management/hr/calendar/national`             | `{ year }`: inclui os feriados nacionais que faltam     |
 
-O RH não muda o próprio acesso, senha nem situação. O próprio perfil e a própria jornada ele só completa enquanto não tem
-nenhum registro de ponto; depois, outra pessoa do RH precisa mudar. A senha inicial aparece só na resposta: não fica no
-banco nem na auditoria.
+O RH ajusta o dia de qualquer pessoa e o próprio, decide os próprios pedidos e anula as próprias marcações; tudo fica na
+auditoria. Já quem só é gestor não decide o próprio pedido. O ajuste direto exige que a pessoa já tenha entrado no
+aplicativo alguma vez e que o dia não tenha pedido em aberto.
+
+O RH não muda o próprio acesso, senha, situação nem ausências. O próprio perfil e a própria jornada ele só
+completa enquanto não tem nenhum registro de ponto; depois, outra pessoa do RH precisa mudar. A senha inicial aparece só
+na resposta: não fica no banco nem na auditoria.
+
+No calendário, `userId` nulo vale para todos. Feriado é sempre para todos; férias e afastamentos, para uma pessoa; folga,
+para um ou para todos. O intervalo vai até um ano. Feriados estaduais, municipais e pontos facultativos são incluídos à
+mão. Mudar dias já assinados altera o cartão e pede nova assinatura.
 
 O `overview` recalcula o banco de horas de cada pessoa. Com 200 pessoas e um ano de marcações, levou 4 s no banco
 embutido; por isso a tela do RH só se atualiza sozinha a cada 5 minutos.
@@ -195,7 +210,7 @@ admin leave:add --username nome.sobrenome --from 2027-02-01 --to 2027-02-15 --la
 Quem só gerencia, sem controle de jornada, é criado com `--no-clock`: não marca ponto, não assina cartão, não aparece nas
 listas de ponto e vê só as visões dos papéis que tiver. `user:set-clock` muda isso depois, desde que não haja registros.
 
-Papéis e equipes (depois do primeiro RH, dá para fazer pelo aplicativo, em RH > Acessos):
+Papéis e equipes (depois do primeiro RH, dá para fazer pelo aplicativo, em RH > Pessoas):
 
 ```bash
 admin user:set-roles --username rh.sobrenome --roles hr            # hr, manager, os dois ou none

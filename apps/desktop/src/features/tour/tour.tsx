@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DeskIllustration } from '@/components/desk-illustration';
 import { Button } from '@/components/ui/button';
+import { useSession } from '@/hooks/use-session';
 import { cn } from '@/lib/cn';
 import { place, spotlight, type Box } from './place';
 import { Practice } from './practice';
@@ -19,6 +20,7 @@ const targetOf = (step: TourStep) => byName(step.target) ?? byName(step.otherwis
  * há como marcar ponto nem decidir nada sem querer. Só os passos de clique repassam o clique.
  */
 export function Tour({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
+  const { user } = useSession().session;
   const [index, setIndex] = useState(0);
   const step = steps[index]!;
   const last = index === steps.length - 1;
@@ -114,7 +116,9 @@ export function Tour({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
           !layout.card && 'opacity-0',
         )}
       >
-        {welcome && <DeskIllustration className="mx-auto mb-3 h-auto w-72" />}
+        {welcome && (
+          <DeskIllustration username={user.username} className="mx-auto mb-3 h-auto w-72" />
+        )}
         <div aria-live="polite">
           <h2 id={titleId} className="text-lg leading-6 font-bold text-navy">
             {step.title}

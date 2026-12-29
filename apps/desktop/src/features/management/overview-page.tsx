@@ -17,11 +17,13 @@ import { useTimezone } from '@/hooks/use-dashboard';
 import { usePending } from '@/hooks/use-pending';
 import { useQuery } from '@/hooks/use-query';
 import { useRefresh } from '@/hooks/use-refresh';
+import { useSession } from '@/hooks/use-session';
 import { cn } from '@/lib/cn';
 import { formatInstant, formatReference, timeOf } from '@/lib/dates';
 import { formatHours, plural } from '@/lib/format';
 import { SITUATION_LABELS } from '@/lib/labels';
 import { viewBase } from '@/lib/views';
+import { WelcomeCard } from './welcome-card';
 import { matches, PersonCell, RefreshButton, SearchBox, thClass, theadClass, Tiles } from './parts';
 
 /** A do RH recalcula todos os colaboradores: menos frequente. */
@@ -39,6 +41,9 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
   const load = useCallback(() => window.meuPonto.management.overview({ scope }), [scope]);
   const { data, error, loading, reload } = useQuery(load);
   useRefresh(reload, REFRESH_MS[scope]);
+  const { session } = useSession();
+  // Só no início de quem não bate ponto; o RH dessa mesma pessoa não repete.
+  const welcome = !session.tracksTime && (scope === 'team' || !session.roles.includes('manager'));
   const waiting = usePending().count[scope] ?? 0;
   const timezone = useTimezone();
   const [search, setSearch] = useState('');
@@ -53,6 +58,7 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
   return (
     <>
       {scope === 'hr' && <SetupGuide />}
+      {welcome && data && <WelcomeCard people={people} />}
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading />}
       {data && people.length === 0 && (

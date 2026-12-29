@@ -1,6 +1,6 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft, Download, PencilLine } from 'lucide-react';
 import { shiftReference, type ManagementScope, type PersonCard } from '@meuponto/shared';
 import { Seal } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,14 +9,16 @@ import { LoadError, Loading } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { TimeCard } from '@/features/reports/time-card';
 import { useAction } from '@/hooks/use-action';
+import { useFreshPending } from '@/hooks/use-pending';
 import { useQuery } from '@/hooks/use-query';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDayMonth, timeOf } from '@/lib/dates';
 import { formatHours } from '@/lib/format';
 import { CARD_STATUS_LABELS } from '@/lib/labels';
+import { AdjustDialog } from './adjust-dialog';
 import { PeriodPicker, PersonCell } from './parts';
 
-/** O cartão de outra pessoa: o mesmo documento que ela vê, só para leitura. */
+/** O cartão de uma pessoa: o mesmo documento que ela vê. O RH também acerta os dias. */
 export function PersonPage({ scope }: { scope: ManagementScope }) {
   const { userId = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -27,6 +29,11 @@ export function PersonPage({ scope }: { scope: ManagementScope }) {
     [scope, userId, wanted],
   );
   const { data, error, reload } = useQuery(load);
+  const reloadPending = useFreshPending();
+  const [adjusting, setAdjusting] = useState(false);
+  const days = (data?.report.days ?? []).filter(
+    (d) => d.status !== 'future' && d.status !== 'before_tracking',
+  );
   const reference = data?.report.period.reference ?? wanted;
   const goTo = (months: number) =>
     setParams({ ref: shiftReference(reference!, months) }, { replace: true });
@@ -49,7 +56,16 @@ export function PersonPage({ scope }: { scope: ManagementScope }) {
             onNext={data && reference < data.currentReference ? () => goTo(1) : null}
           />
         )}
-        {data && <ExportPdf scope={scope} card={data} />}
+        {data && (
+          <div className="flex flex-wrap gap-2">
+            {scope === 'hr' && days.length > 0 && (
+              <Button onClick={() => setAdjusting(true)}>
+                <PencilLine className="size-4" aria-hidden /> Ajustar um dia
+              </Button>
+            )}
+            <ExportPdf scope={scope} card={data} />
+          </div>
+        )}
       </div>
       {error && <LoadError error={error} onRetry={() => void reload()} />}
       {!data && !error && <Loading label="Montando o cartão..." />}
@@ -62,6 +78,17 @@ export function PersonPage({ scope }: { scope: ManagementScope }) {
             <TimeCard detail={data} />
           </div>
         </div>
+      )}
+      {data && adjusting && (
+        <AdjustDialog
+          card={data}
+          days={days}
+          onSaved={async () => {
+            await reload();
+            void reloadPending();
+          }}
+          onClose={() => setAdjusting(false)}
+        />
       )}
     </>
   );

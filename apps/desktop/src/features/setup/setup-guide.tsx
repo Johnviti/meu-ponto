@@ -43,6 +43,13 @@ const stepsOf = (setup: Setup, tracksTime: boolean): Step[] => [
       ]
     : []),
   {
+    done: setup.holidays,
+    title: 'Feriados do ano',
+    text: 'Os nacionais entram de uma vez. Sem eles, o dia contaria como falta.',
+    action: 'Cadastrar os feriados',
+    to: '/rh/calendario',
+  },
+  {
     done: setup.people,
     title: 'Cadastrar a equipe',
     text: 'Cada pessoa recebe um usuário e uma senha inicial.',

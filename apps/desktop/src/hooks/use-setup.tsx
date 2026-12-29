@@ -17,7 +17,13 @@ import { useSession } from './use-session';
 /** Quanto a primeira tela espera pelo servidor; depois disso abre normalmente, sem o guia. */
 const PATIENCE_MS = 4000;
 const GUIDE = '/rh';
-const COMPLETE: Setup = { company: true, ownProfile: true, ownSchedule: true, people: true };
+const COMPLETE: Setup = {
+  company: true,
+  ownProfile: true,
+  ownSchedule: true,
+  holidays: true,
+  people: true,
+};
 
 /** Sem a empresa e a própria jornada, o ponto de quem entrou ainda não funciona direito. */
 const isUrgent = (setup: Setup) => !setup.company || !setup.ownSchedule;

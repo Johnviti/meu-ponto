@@ -22,8 +22,8 @@ Renderer (React)  ── window.meuPonto (preload) ──  Main (Node)  ── H
 1. **`node:sqlite` em vez de `better-sqlite3`.** Já vem no Node do Electron: sem módulo nativo para recompilar.
 2. **As regras vivem só em `packages/shared`.** Desktop e API montam o mesmo cartão e chegam ao mesmo hash. É isso que permite ao servidor conferir uma assinatura feita offline.
 3. **PGlite quando `DATABASE_URL` está vazio** (desenvolvimento e testes). Mesmo SQL do PostgreSQL. Produção exige `DATABASE_URL`.
-4. **Sem painel web.** Gestor e RH trabalham no mesmo aplicativo (ver [Papéis e visões](#papéis-e-visões)). Cadastro de
-   colaboradores, jornadas, feriados e computadores continua na CLI da API.
+4. **Sem painel web.** Gestor e RH trabalham no mesmo aplicativo (ver [Papéis e visões](#papéis-e-visões)). Empresa,
+   pessoas, jornadas, feriados e ausências são cadastrados pelo RH ali mesmo; computadores, só pela CLI da API.
 
 ## Marcação
 

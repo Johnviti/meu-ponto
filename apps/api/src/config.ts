@@ -24,8 +24,12 @@ export interface AppConfig {
   clientIpHeader: string | null;
   /** Tentativas de login por minuto. */
   loginLimit: { perAccount: number; perIp: number };
+  /** Pasta https com os arquivos da última versão do aplicativo. */
+  updatesUrl: string;
   now: () => Date;
 }
+
+const DEFAULT_UPDATES_URL = 'https://github.com/Johnviti/meu-ponto/releases/latest/download';
 
 /** Erro de configuração ou de operação: só a mensagem interessa a quem está no terminal. */
 export class SetupError extends Error {}
@@ -72,6 +76,7 @@ export function loadConfig(
     trustProxy: integer(env, 'TRUST_PROXY', 0),
     clientIpHeader: env.CLIENT_IP_HEADER?.trim().toLowerCase() || null,
     loginLimit: { perAccount: 5, perIp: 30 },
+    updatesUrl: env.UPDATES_URL?.replace(/\/+$/, '') || DEFAULT_UPDATES_URL,
     now: () => new Date(),
   };
 }

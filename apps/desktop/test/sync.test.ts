@@ -316,3 +316,118 @@ describe('servidor que dorme', () => {
     await expect(h.core.wake()).resolves.toBeUndefined();
   });
 });
+
+describe('queda e volta da internet', () => {
+  const states = (h: Harness) => {
+    const seen: { internet: boolean; online: boolean }[] = [];
+    h.core.listeners.syncState = ({ internet, online }) => seen.push({ internet, online });
+    return seen;
+  };
+
+  it('cai sem o Windows perceber: avisa; na volta envia na hora, apesar do recuo', async () => {
+    const h = await ready();
+    const seen = states(h);
+    await h.core.connection.check();
+    expect(seen).toEqual([]);
+    h.dropRoute();
+    await h.core.connection.check();
+    expect(seen).toEqual([{ internet: false, online: false }]);
+
+    h.core.journey.punch('clock_in');
+    await h.idle();
+    expect(h.core.sync.state()).toMatchObject({ internet: false, pendingCount: 1 });
+    await expect(h.core.sync.syncNow()).rejects.toMatchObject({ code: 'OFFLINE' });
+
+    h.restoreRoute();
+    await h.core.connection.check();
+    expect(seen.at(-1)).toEqual({ internet: true, online: true });
+    await h.idle();
+    expect(h.core.sync.state()).toMatchObject({ online: true, pendingCount: 0, lastError: null });
+    expect(payloads.entries(h.server)).toHaveLength(1);
+  });
+
+  it('a falha de uma sincronização confere a internet antes de culpar o servidor', async () => {
+    const h = await ready();
+    const seen = states(h);
+    h.dropRoute();
+    h.core.journey.punch('clock_in');
+    await h.idle();
+    expect(h.core.sync.state()).toMatchObject({ internet: false, online: false });
+    expect(seen).not.toContainEqual({ internet: true, online: false });
+
+    // Várias falhas depois, o recuo passaria de minutos.
+    h.routeUp = true;
+    await h.core.connection.check();
+    for (let i = 0; i < 5; i++) {
+      await h.idle();
+      await h.core.sync.request();
+    }
+    expect(h.core.sync.state()).toMatchObject({ internet: true, online: false, pendingCount: 1 });
+    h.routeUp = false;
+    await h.core.connection.check();
+    h.restoreRoute();
+    await h.core.connection.check();
+    await h.idle();
+    expect(h.core.sync.state()).toMatchObject({ online: true, pendingCount: 0 });
+  });
+
+  it('na volta, cancela a requisição pendurada e reenvia sem duplicar', async () => {
+    const h = await ready();
+    h.server.hangPushes = true;
+    h.core.journey.punch('clock_in');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(h.core.sync.items()).toMatchObject([{ status: 'syncing' }]);
+    const seen = states(h);
+    h.dropRoute();
+    await h.core.connection.check();
+    expect(seen).toEqual([{ internet: false, online: false }]);
+    expect(h.core.sync.state().running).toBe(true);
+
+    h.server.hangPushes = false;
+    h.restoreRoute();
+    await h.core.connection.check();
+    await h.idle();
+    expect(h.server.pushes()).toHaveLength(2);
+    expect(payloads.entries(h.server)).toHaveLength(1);
+    expect(h.core.sync.state()).toMatchObject({ online: true, pendingCount: 0, problemCount: 0 });
+    // A chamada cancelada não passa por servidor fora do ar.
+    expect(seen).not.toContainEqual({ internet: true, online: false });
+  });
+
+  it('depois da suspensão sincroniza de novo, já ou quando a rede voltar', async () => {
+    const h = await ready();
+    const pulls = () => h.server.requests.filter((r) => r.url.includes('/sync/pull')).length;
+    let before = pulls();
+    await h.core.connection.recheck();
+    await h.idle();
+    expect(pulls()).toBe(before + 1);
+
+    h.offline();
+    const seen = states(h);
+    await h.core.connection.recheck();
+    expect(seen).toEqual([{ internet: false, online: false }]);
+    before = pulls();
+    h.backOnline();
+    await h.core.connection.check();
+    await h.idle();
+    expect(pulls()).toBe(before + 1);
+  });
+
+  it('com o servidor fora do ar, tenta ao menos a cada minuto se há alguém usando', async () => {
+    const h = await ready();
+    h.server.online = false;
+    h.core.journey.punch('clock_in');
+    for (let i = 0; i < 6; i++) {
+      await h.idle();
+      await h.core.sync.request();
+    }
+    expect(h.core.sync.state()).toMatchObject({ internet: true, online: false });
+    h.server.online = true;
+    h.clock.advance(60_000);
+    await h.core.sync.request(false);
+    expect(h.core.sync.state().online).toBe(false);
+    h.attended = true;
+    await h.core.sync.request(false);
+    expect(h.core.sync.state()).toMatchObject({ online: true, pendingCount: 0 });
+  });
+});

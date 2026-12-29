@@ -1,16 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AdjustmentError,
   dateRange,
   diffDays,
   effectiveEntries,
   EVENT_LABELS,
   localToUtc,
   MIN_PASSWORD_LENGTH,
+  nationalHolidays,
   periodOf,
+  planAdjustment,
   timeToMinutes,
+  type AbsenceDays,
   type CardStatus,
   type Company,
   type DayException,
+  type NewAbsence,
+  type NewAdjustment,
   type NewPerson,
   type ProfileInput,
   type Role,
@@ -42,6 +48,7 @@ import {
   formatDate,
   latestSignature,
   loadReport,
+  localNow,
   localToday,
   timezoneAt,
 } from '../sync/report.js';
@@ -492,6 +499,118 @@ export async function addExceptions(
   });
 }
 
+/** Um cadastro por vez, para que dois do RH não ocupem os mesmos dias. */
+const lockCalendar = (tx: Queryable) =>
+  tx.query("select pg_advisory_xact_lock(hashtextextended('meuponto:calendar', 0))");
+
+/** Feriado, férias ou folga informados pelo RH. Dias já ocupados não são trocados em silêncio. */
+export async function registerAbsence(
+  db: Database,
+  { userId, from, to, kind, label }: NewAbsence,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCalendar(tx);
+    await actor.authorize?.(tx, userId);
+    if (userId) {
+      const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+      if (!user) throw new NotFoundError('Colaborador não encontrado.');
+      if (!user.tracks_time) throw new SetupError(`${user.name} não bate ponto.`);
+    }
+    const [taken] = await tx.query<{ date: string; label: string }>(
+      `select date, label from day_exceptions
+       where user_id is not distinct from $1::uuid and date between $2 and $3 order by date limit 1`,
+      [userId, from, to],
+    );
+    if (taken)
+      throw new SetupError(
+        `${formatDate(taken.date)} já está como "${taken.label}". Remova antes ou escolha outros dias.`,
+      );
+    for (const date of dateRange(from, to))
+      await tx.query(
+        'insert into day_exceptions (id, user_id, date, kind, label) values ($1, $2, $3, $4, $5)',
+        [randomUUID(), userId, date, kind, label],
+      );
+    await audit(tx, {
+      ...signedBy(actor),
+      action: 'exception.add',
+      userId,
+      detail: { from, to, kind, label },
+    });
+  });
+}
+
+export async function removeAbsence(
+  db: Database,
+  { userId, from, to }: AbsenceDays,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCalendar(tx);
+    await actor.authorize?.(tx, userId);
+    const removed = await tx.query<Omit<DayException, 'id'>>(
+      `delete from day_exceptions
+       where user_id is not distinct from $1::uuid and date between $2 and $3
+       returning date, kind, label`,
+      [userId, from, to],
+    );
+    if (!removed.length) throw new NotFoundError('Isso já não estava mais no calendário.');
+    await audit(tx, {
+      ...signedBy(actor),
+      action: 'exception.remove',
+      userId,
+      detail: { exceptions: removed },
+    });
+  });
+}
+
+/** Completa os feriados nacionais do ano; o que já ocupa a data fica como está. */
+export async function addNationalHolidays(db: Database, year: number, actor: Actor): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCalendar(tx);
+    await actor.authorize?.(tx, null);
+    const added: { date: string; label: string }[] = [];
+    for (const holiday of nationalHolidays(year)) {
+      const rows = await tx.query(
+        `insert into day_exceptions (id, user_id, date, kind, label)
+         values ($1, null, $2, 'holiday', $3)
+         on conflict (date) where user_id is null do nothing returning id`,
+        [randomUUID(), holiday.date, holiday.label],
+      );
+      if (rows.length) added.push(holiday);
+    }
+    if (added.length)
+      await audit(tx, { ...signedBy(actor), action: 'exception.add', detail: { holidays: added } });
+  });
+}
+
+/** Tudo que cai no ano, com os dias seguidos de mesmo motivo reunidos. */
+export async function loadAbsences(
+  q: Queryable,
+  year: number,
+): Promise<(NewAbsence & { name: string | null })[]> {
+  const days = await q.query<Omit<DayException, 'id'> & { userId: string | null; name: string }>(
+    `select e.user_id as "userId", u.name, e.date, e.kind, e.label
+     from day_exceptions e left join users u on u.id = e.user_id
+     order by e.user_id nulls first, e.date`,
+  );
+  const items: (NewAbsence & { name: string | null })[] = [];
+  for (const { date, ...day } of days) {
+    const last = items.at(-1);
+    if (
+      last?.userId === day.userId &&
+      last.kind === day.kind &&
+      last.label === day.label &&
+      diffDays(last.to, date) === 1
+    )
+      last.to = date;
+    else items.push({ ...day, from: date, to: date });
+  }
+  return items
+    .filter((i) => i.from <= `${year}-12-31` && i.to >= `${year}-01-01`)
+    .sort((a, b) => a.from.localeCompare(b.from));
+}
+
 export function leaveDays(from: string, to: string, kind: DayException['kind'], label: string) {
   if (to < from) throw new SetupError('A data final vem antes da inicial.');
   if (diffDays(from, to) > 366)
@@ -522,21 +641,102 @@ export async function reviewAdjustment(
       id,
     ]);
     if (row!.status !== 'pending') throw new SetupError('Esta solicitação já foi decidida.');
-
-    const entry = decision === 'approved' ? await adjustmentEntry(tx, row!, now) : null;
-    if (entry) await insertEntry(tx, entry);
-    await decide(tx, id, decision, review, now);
-    await audit(tx, {
-      actor: review.by,
-      actorId: review.byId ?? null,
-      action: `adjustment.${decision}`,
-      userId: owner.user_id,
-      deviceId: row!.device_id,
-      entityId: id,
-      detail: { note: review.note, timeEntry: entry },
-    });
-    return entry;
+    return settle(tx, row!, decision, review, now);
   });
+}
+
+async function settle(
+  tx: Queryable,
+  row: AdjustmentRow,
+  decision: 'approved' | 'rejected',
+  review: Review,
+  now: Date,
+  action = `adjustment.${decision}`,
+): Promise<TimeEntry | null> {
+  const entry = decision === 'approved' ? await adjustmentEntry(tx, row, now) : null;
+  if (entry) await insertEntry(tx, entry);
+  await decide(tx, row.id, decision, review, now);
+  await audit(tx, {
+    ...signedBy(review),
+    action,
+    userId: row.user_id,
+    deviceId: row.device_id,
+    entityId: row.id,
+    detail: { note: review.note, timeEntry: entry },
+  });
+  return entry;
+}
+
+/**
+ * Ajuste lançado pelo RH, sem esperar a pessoa pedir. Vira uma solicitação já aprovada: a marcação
+ * original continua guardada, e a pessoa vê no histórico o que mudou, por quem e por quê.
+ */
+export async function adjustDay(
+  db: Database,
+  userId: string,
+  input: NewAdjustment,
+  actor: Actor,
+  now: Date,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUser(tx, userId);
+    await actor.authorize?.(tx, userId);
+    const [user] = await tx.query<UserRow>('select * from users where id = $1', [userId]);
+    if (!user) throw new NotFoundError('Colaborador não encontrado.');
+    if (!user.tracks_time) throw new SetupError(`${user.name} não bate ponto.`);
+    const [device] = await tx.query<{ id: string }>(
+      'select id from devices where user_id = $1 order by last_sync_at desc nulls last, id limit 1',
+      [userId],
+    );
+    if (!device)
+      throw new SetupError(
+        `${user.name} ainda não entrou no aplicativo. O ajuste fica disponível depois do primeiro acesso.`,
+      );
+
+    const found = 'timeEntryId' in input ? await entryById(tx, input.timeEntryId) : null;
+    const target = found?.userId === userId ? found : null;
+    const { schedules } = await loadRemoteConfig(tx, userId);
+    const nowLocal = localNow(now, schedules);
+    const workDate =
+      'workDate' in input ? input.workDate : (target?.workDate ?? nowLocal.slice(0, 10));
+    const pending = await tx.query<AdjustmentRow>(
+      "select * from adjustment_requests where user_id = $1 and work_date = $2 and status = 'pending'",
+      [userId, workDate],
+    );
+    const request = {
+      id: randomUUID(),
+      userId,
+      deviceId: device.id,
+      ...plan(input, {
+        nowLocal,
+        trackingStartDate: user.tracking_start_date,
+        target,
+        entries: await loadDay(tx, userId, workDate),
+        pending: pending.map(toAdjustment),
+      }),
+      status: 'pending' as const,
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewNote: null,
+      createdAt: now.toISOString(),
+    };
+    await insertAdjustment(tx, request);
+    const [row] = await tx.query<AdjustmentRow>('select * from adjustment_requests where id = $1', [
+      request.id,
+    ]);
+    const review = { ...actor, note: 'Ajuste lançado pelo RH.' };
+    await settle(tx, row!, 'approved', review, now, 'adjustment.direct');
+  });
+}
+
+function plan(...args: Parameters<typeof planAdjustment>) {
+  try {
+    return planAdjustment(...args);
+  } catch (error) {
+    if (!(error instanceof AdjustmentError)) throw error;
+    const open = /em aberto/.test(error.message) ? ' Decida em Solicitações.' : '';
+    throw new SetupError(error.message + open);
+  }
 }
 
 const decide = (

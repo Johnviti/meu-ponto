@@ -35,6 +35,7 @@ export async function startApi(overrides: Partial<AppConfig> = {}) {
     trustProxy: 0,
     clientIpHeader: null,
     loginLimit: { perAccount: 5, perIp: 1000 },
+    updatesUrl: 'https://versoes.exemplo.com/ultima',
     now: () => new Date(),
     ...overrides,
   };

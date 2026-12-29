@@ -28,7 +28,7 @@ export class AppTray {
         { type: 'separator' },
         ...(journey ? [{ label: journey, enabled: false }] : []),
         { label: sync, enabled: false },
-        { label: 'Sincronizar agora', click: () => void this.core.sync.request() },
+        { label: 'Sincronizar agora', click: () => void this.core.sync.syncNow().catch(() => {}) },
         { type: 'separator' },
         { label: 'Sair', click: () => app.quit() },
       ]),

@@ -1,4 +1,9 @@
-import { minutesFromWorkDate, timeToMinutes, type EventType } from '@meuponto/shared';
+import {
+  isBreakPending,
+  minutesFromWorkDate,
+  timeToMinutes,
+  type EventType,
+} from '@meuponto/shared';
 import type { Dashboard, Settings, SyncItem } from '../../contract/ipc';
 import { formatDate } from './format';
 
@@ -24,11 +29,30 @@ const FORGOTTEN_UNTIL_MINUTES = 240;
 const STALE_ITEM_MS = 60 * 60_000;
 const PERSISTENT_FAILURES = 10;
 
-const TEXTS: Record<EventType, { title: string; expected: (time: string) => string }> = {
-  clock_in: { title: 'Hora da entrada', expected: (t) => `Entrada prevista para ${t}.` },
-  break_start: { title: 'Hora do almoço', expected: (t) => `Almoço previsto para ${t}.` },
-  break_end: { title: 'Retorno do almoço', expected: (t) => `Retorno previsto para ${t}.` },
-  clock_out: { title: 'Fim do expediente', expected: (t) => `Saída prevista para ${t}.` },
+const TEXTS: Record<
+  EventType,
+  { name: string; title: string; expected: (time: string) => string }
+> = {
+  clock_in: {
+    name: 'Entrada',
+    title: 'Hora da entrada',
+    expected: (t) => `Entrada prevista para ${t}.`,
+  },
+  break_start: {
+    name: 'Almoço',
+    title: 'Hora do almoço',
+    expected: (t) => `Almoço previsto para ${t}.`,
+  },
+  break_end: {
+    name: 'Retorno',
+    title: 'Retorno do almoço',
+    expected: (t) => `Retorno previsto para ${t}.`,
+  },
+  clock_out: {
+    name: 'Saída',
+    title: 'Fim do expediente',
+    expected: (t) => `Saída prevista para ${t}.`,
+  },
 };
 
 export function dueReminders(input: ReminderInput): Reminder[] {
@@ -46,33 +70,42 @@ function punchReminders({ dashboard, nowLocal, settings }: ReminderInput): Remin
     break_end: expected.breakEnd!,
     clock_out: expected.end!,
   };
+  const noBreak = isBreakPending(actions, expected);
   // `actions` só traz o que ainda não foi marcado.
-  return actions.flatMap((type) => {
+  const due = actions.flatMap((type) => {
     const time = times[type];
     let target = timeToMinutes(time);
     if (target < startMinutes) target += 1440;
     const text = TEXTS[type];
+    const leavingWithoutBreak = noBreak && type === 'clock_out';
     if (now >= target - settings.reminderMinutes && now < target + GRACE_MINUTES)
       return [
         {
           key: `punch:${workDate}:${type}`,
-          title: text.title,
-          body: `${text.expected(time)} Registre quando acontecer.`,
+          title: now < target ? `${text.name} em ${target - now} min` : text.title,
+          body: `${text.expected(time)} ${leavingWithoutBreak ? 'Você ainda não registrou o almoço.' : 'Registre quando acontecer.'}`,
           route: '/',
         },
       ];
-    // Quem está trabalhando sem ter marcado o almoço é avisado do almoço, não de cada marcação seguinte.
     if (now >= target + GRACE_MINUTES && now < target + FORGOTTEN_UNTIL_MINUTES)
       return [
         {
           key: `forgotten:${workDate}:${type}`,
           title: 'Marcação pendente',
-          body: `${text.expected(time)} Ainda não há registro.`,
+          body: `${text.expected(time)} ${
+            type === 'break_start'
+              ? 'Ele começa a contar quando você marcar.'
+              : leavingWithoutBreak
+                ? 'Falta registrar a saída e o almoço.'
+                : 'Ainda não há registro.'
+          }`,
           route: '/',
         },
       ];
     return [];
   });
+  // Almoço e saída podem vencer juntos: vai só o da saída, que já diz que falta o almoço.
+  return due.slice(-1);
 }
 
 function pendingReminders({ dashboard, items, needsReauth }: ReminderInput): Reminder[] {

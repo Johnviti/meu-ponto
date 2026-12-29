@@ -60,10 +60,23 @@ const shot = (name) => shots && page.screenshot({ path: join(shots, `${name}.png
 const firstAccess = async (username, initial) => {
   await field('Usuário').fill(username);
   await field('Senha').fill(initial);
+  const type = (name) => field(name).getAttribute('type');
+  assert.equal(await type('Senha'), 'password');
+  await button('Mostrar senha').click();
+  assert.equal(await type('Senha'), 'text');
+  await button('Ocultar senha').click();
+  assert.equal(await type('Senha'), 'password');
   await page.getByRole('button', { name: /entrar/i }).click();
   await page.getByRole('heading', { name: 'Crie a sua senha' }).waitFor();
   await field('Nova senha').fill(password);
   await field('Repita a nova senha').fill(password);
+  // Cada campo tem o seu olho.
+  await button('Mostrar senha').last().click();
+  assert.deepEqual(
+    [await type('Nova senha'), await type('Repita a nova senha')],
+    ['password', 'text'],
+  );
+  await shot('senha-confirmacao');
   await page.keyboard.press('Enter');
   await until(
     `sessão de ${username}`,
@@ -146,6 +159,16 @@ try {
   assert.equal((await call('management.getSetup')).ownSchedule, true);
   step('próprio cadastro e jornada');
 
+  await page.getByRole('link', { name: 'Visão geral' }).click();
+  await page.getByRole('link', { name: 'Cadastrar os feriados' }).click();
+  await page.getByRole('button', { name: /^Feriados nacionais/ }).click();
+  await dialog().getByText('Sexta-feira Santa').waitFor();
+  await shot('implantacao-feriados');
+  await button('Cadastrar').click();
+  await page.getByRole('link', { name: 'Cadastrar uma pessoa' }).waitFor();
+  await page.getByRole('link', { name: 'Pessoas', exact: true }).click();
+  step('feriados nacionais do ano, e o guia segue para a equipe');
+
   // Uma gestora do RH que não bate ponto, e quem bate ponto e responde à primeira.
   await button('Cadastrar pessoa').click();
   await field('Nome completo').fill('Íris Modelo da Paz');
@@ -174,6 +197,27 @@ try {
   await shot('implantacao-pessoas');
   step('duas pessoas cadastradas (matrícula repetida recusada)');
 
+  // Férias que começam hoje: quem está de férias não é cobrado pela marcação.
+  const { workDate } = await call('clock.getDashboard');
+  const br = (date) => date.split('-').reverse().join('');
+  const until30 = new Date(Date.parse(workDate) + 29 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByRole('link', { name: 'Calendário' }).click();
+  await button('Registrar').click();
+  await dialog().getByLabel('Quem').selectOption({ label: 'Otávio Teste Nunes' });
+  assert.equal(
+    await dialog()
+      .getByRole('option', { name: /Helena/ })
+      .count(),
+    0,
+  );
+  await field('Primeiro dia').fill(br(workDate));
+  await field('Último dia').fill(br(until30));
+  await shot('implantacao-ferias');
+  await dialog().getByRole('button', { name: 'Registrar' }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Otávio' }).getByText('30 dias').waitFor();
+  await shot('implantacao-calendario');
+  step('férias registradas no calendário');
+
   await page.getByRole('link', { name: 'Empresa', exact: true }).click();
   await field('CNPJ').waitFor();
   assert.equal(await field('CNPJ').inputValue(), '11.222.333/0001-81');
@@ -200,12 +244,42 @@ try {
   );
   step('ela já bate ponto; depois disso não muda mais a própria jornada');
 
+  // O RH acerta o próprio dia; o de quem nunca entrou no aplicativo ainda não dá.
+  await page.evaluate((id) => (location.hash = `#/rh/pessoas/${id}`), helena.id);
+  // Com a implantação completa, o tour do RH se apresenta na primeira visita.
+  await button('Pular tour').click();
+  await button('Ajustar um dia').click();
+  await dialog().getByRole('button', { name: 'Corrigir marcação' }).click();
+  await field('Horário correto').fill('00:00');
+  await field('Motivo').fill('Computador demorou a ligar');
+  await shot('rh-ajuste');
+  await button('Salvar ajuste').click();
+  await dialog().getByText('Ajuste salvo').waitFor();
+  await shot('rh-ajuste-salvo');
+  await dialog().getByRole('button', { name: 'Fechar' }).last().click();
+  await until('ajuste no próprio computador', async () => {
+    const { today } = await call('clock.getDashboard');
+    const valid = today.entries.find((e) => today.effectiveEntryIds.includes(e.id));
+    return today.entries.length === 2 && valid.localDatetime.endsWith('T00:00:00');
+  });
+  await shot('rh-cartao');
+  await assert.rejects(
+    call('management.adjustDay', {
+      userId: people.find((p) => !p.self && p.tracksTime).id,
+      adjustment: { kind: 'justification', workDate, reason: 'Folga combinada' },
+    }),
+    /ainda não entrou/,
+  );
+  step('RH acertou o próprio dia, com motivo e original guardado');
+
   await signOut();
   await firstAccess(employee.username, employee.initial);
   await button('Iniciar expediente').waitFor({ timeout: 20_000 });
   assert.equal(await page.getByRole('link', { name: /^RH/ }).count(), 0);
+  const vacation = (await call('clock.getDashboard')).today;
+  assert.deepEqual([vacation.exception?.label, vacation.expectedMinutes], ['Férias', 0]);
   await assert.rejects(call('management.getSetup'), /FORBIDDEN/);
-  step('quem foi cadastrado entrou, criou a senha e já pode marcar');
+  step('quem foi cadastrado entrou, criou a senha e aparece de férias');
 
   await signOut();
   await firstAccess(owner.username, owner.initial);

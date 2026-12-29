@@ -34,6 +34,8 @@ services:
         value: '1'
       - key: JWT_SECRET
         generateValue: true
+      # UPDATES_URL (opcional): defina no painel do Render, se os instaladores saírem deste repositório.
+      # Ver docs/hospedagem.md.
       # O Render pede o valor ao criar o serviço. Nunca escreva aqui.
       - key: DATABASE_URL
         sync: false

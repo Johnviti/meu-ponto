@@ -90,6 +90,32 @@ describe('marcação', () => {
     expect(h.core.journey.punch('break_end').expected.end).toBe('17:15');
   });
 
+  it('quem perde o horário do almoço começa a contá-lo quando marcar', async () => {
+    const h = await ready();
+    h.clock.goTo('2026-12-14T08:00');
+    h.core.journey.punch('clock_in');
+    h.clock.goTo('2026-12-14T14:20');
+    expect(h.core.journey.dashboard().actions[0]).toBe('break_start');
+    expect(h.core.journey.punch('break_start')).toMatchObject({
+      journeyState: 'on_break',
+      actions: ['break_end'],
+      expected: { breakEnd: '15:20', end: '17:00' },
+    });
+    h.clock.goTo('2026-12-14T15:20');
+    expect(h.core.journey.punch('break_end')).toMatchObject({
+      actions: ['clock_out'],
+      expected: { end: '17:00' },
+    });
+    h.clock.goTo('2026-12-14T17:00');
+    expect(h.core.journey.punch('clock_out').today).toMatchObject({
+      status: 'complete',
+      workedMinutes: 480,
+      breakMinutes: 60,
+      balanceMinutes: 0,
+      occurrences: [],
+    });
+  });
+
   it('sinaliza relógio alterado sem mudar o horário', async () => {
     const h = await ready();
     h.clock.tamper(-30 * 60_000);

@@ -69,6 +69,21 @@ export const adjustmentRequestSchema = z
       ctx.addIssue({ code: 'custom', message: 'Inclusão exige o tipo e o horário da marcação.' });
   });
 
+const adjustmentReason = z
+  .string()
+  .trim()
+  .refine((v) => v.length >= 5 && v.length <= 500, 'O motivo precisa ter entre 5 e 500 caracteres.');
+
+/** O que a pessoa, ou o RH por ela, preenche para acertar um dia. */
+export const newAdjustmentSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('correction'), timeEntryId: uuidSchema, requestedTime: timeSchema, reason: adjustmentReason }),
+  z.object({
+    kind: z.literal('inclusion'), workDate: dateSchema, eventType: eventTypeSchema, requestedTime: timeSchema, reason: adjustmentReason,
+  }),
+  z.object({ kind: z.literal('removal'), timeEntryId: uuidSchema, reason: adjustmentReason }),
+  z.object({ kind: z.literal('justification'), workDate: dateSchema, reason: adjustmentReason }),
+]);
+
 export const reportSignatureSchema = z.object({
   id: uuidSchema,
   userId: uuidSchema,

@@ -13,6 +13,7 @@ import {
   type DaySummary,
   type DecisionRequest,
   type ManagedAdjustments,
+  type NewAdjustment,
   type Overview,
   type OverviewPerson,
   type PendingCount,
@@ -25,6 +26,7 @@ import {
   type SuspiciousEntries,
 } from '@meuponto/shared';
 import {
+  adjustDay,
   loadCompany,
   reportStatus,
   reviewAdjustment,
@@ -92,9 +94,9 @@ export class ManagementService {
       if (!roles.includes(role)) return null;
       const [row] = await this.db.query<{ total: number }>(
         `select count(*)::int as total from adjustment_requests a join users u on u.id = a.user_id
-         where a.status = 'pending' and a.user_id <> $1
-           and ($2::uuid is null or (u.manager_id = $2 and u.status = 'active'))`,
-        [userId, managerId],
+         where a.status = 'pending' and ($1::uuid is null or a.user_id <> $1)
+           and ($1::uuid is null or (u.manager_id = $1 and u.status = 'active'))`,
+        [managerId],
       );
       return row!.total;
     };
@@ -186,7 +188,8 @@ export class ManagementService {
         day: await loadDay(this.db, row.user_id, row.target?.work_date ?? row.work_date),
         deviceName: row.device_name,
         receivedAt: row.recorded_at_server,
-        canDecide: row.status === 'pending' && row.user_id !== viewer.userId,
+        canDecide:
+          row.status === 'pending' && (viewer.scope === 'hr' || row.user_id !== viewer.userId),
       });
     return { items, hasMore: rows.length > PAGE_SIZE };
   }
@@ -196,7 +199,7 @@ export class ManagementService {
       this.db,
       id,
       decision,
-      { ...actorOf(viewer), note: note || null },
+      { ...actorOf(viewer, { ownPunches: true }), note: note || null },
       this.config.now(),
     );
   }
@@ -218,14 +221,20 @@ export class ManagementService {
         receivedAt: entry.recordedAt,
         reasons: entry.reasons,
         valid,
-        canVoid: valid && entry.userId !== viewer.userId,
+        canVoid: valid,
       });
     }
     return { periodStart: period.start, periodEnd: period.end, items };
   }
 
   async voidEntry(viewer: Viewer, id: string, reason: string): Promise<void> {
-    await voidEntry(this.db, id, { ...actorOf(viewer), reason }, this.config.now());
+    const actor = actorOf(viewer, { ownPunches: true });
+    await voidEntry(this.db, id, { ...actor, reason }, this.config.now());
+  }
+
+  async adjust(viewer: Viewer, userId: string, input: NewAdjustment): Promise<void> {
+    const actor = actorOf(viewer, { ownPunches: true });
+    await adjustDay(this.db, userId, input, actor, this.config.now());
   }
 
   async staff(viewer: Viewer): Promise<Staff> {
