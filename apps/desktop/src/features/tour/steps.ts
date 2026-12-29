@@ -27,7 +27,7 @@ const open = (path: string, label: string, text: string): TourStep => ({
 const EMPLOYEE: TourStep[] = [
   {
     path: '/',
-    title: 'Boas-vindas ao Meu Ponto',
+    title: 'Boas-vindas ao Meu Ponto Certo',
     text: 'Vamos passar juntos por todas as telas. Leva uns dois minutos, e nada do que você fizer aqui registra ponto de verdade.',
   },
   {
@@ -109,7 +109,7 @@ const EMPLOYEE: TourStep[] = [
   {
     path: '/preferencias',
     title: 'Do seu jeito',
-    text: 'Abra o Meu Ponto junto com o Windows e escolha com quanta antecedência quer ser lembrado de marcar.',
+    text: 'Abra o Meu Ponto Certo junto com o Windows e escolha com quanta antecedência quer ser lembrado de marcar.',
     target: 'settings-app',
   },
   {
@@ -139,7 +139,7 @@ const ownSettings = (path: string): TourStep[] => [
   {
     path,
     title: 'Do seu jeito',
-    text: 'Escolha se o Meu Ponto abre junto com o Windows e se continua na bandeja ao fechar.',
+    text: 'Escolha se o Meu Ponto Certo abre junto com o Windows e se continua na bandeja ao fechar.',
     target: 'settings-app',
   },
   {
@@ -218,7 +218,7 @@ const HR_ONLY: TourStep[] = [
     text: 'Relógio do computador alterado, marcação repetida ou enviada com muito atraso. Aviso não é prova: fale com a pessoa antes de anular.',
     target: 'suspicious',
   },
-  open('/rh/acessos', 'as Pessoas', 'É onde você cadastra quem usa o Meu Ponto. Clique no menu.'),
+  open('/rh/acessos', 'as Pessoas', 'É onde você cadastra quem usa o Meu Ponto Certo. Clique no menu.'),
   {
     path: '/rh/acessos',
     title: 'Cadastre uma pessoa',

@@ -3,7 +3,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules', '**/dist', '**/out', '**/release', '**/.pglite'] },
+  { ignores: ['**/node_modules', '**/dist', '**/out', '**/release', '**/release-store', '**/.pglite'] },
   ...tseslint.configs.recommended,
   {
     languageOptions: { globals: { ...globals.node, ...globals.browser } },

@@ -23,7 +23,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   runAfterFinish: true
-  shortcutName: Meu Ponto
+  shortcutName: Meu Ponto Certo
   installerIcon: resources/icons/icon.ico
   uninstallerIcon: resources/icons/icon.ico
   installerLanguages: [pt_BR]

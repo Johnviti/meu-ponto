@@ -1,0 +1,24 @@
+# Pacote para a Microsoft Store (pnpm dist:store). A Microsoft assina e distribui as atualizações.
+extends: ./electron-builder.yml
+directories:
+  output: release-store
+  buildResources: resources/installer
+publish: null
+win:
+  target:
+    - target: appx
+      arch: [x64]
+appx:
+  # Partner Center > Identidade do produto. Não são segredos.
+  identityName: JohnAmorim.MeuPontoCerto
+  publisher: CN=3CBA26CC-C298-48D3-BC97-452B48756228
+  publisherDisplayName: John Amorim
+  applicationId: MeuPonto
+  displayName: Meu Ponto Certo
+  languages: [pt-BR]
+  backgroundColor: transparent
+  customManifestPath: appxmanifest.xml
+  # uap10:Parameters, no manifesto, pede o Windows 10 2004.
+  minVersion: 10.0.19041.0
+  maxVersionTested: 10.0.26100.0
+  artifactName: Meu-Ponto-Store-${version}.${ext}

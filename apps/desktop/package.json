@@ -3,7 +3,7 @@
   "productName": "Meu Ponto",
   "description": "Controle de ponto para home office",
   "author": "Meu Ponto",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
     "dist": "node ../../scripts/check-api-url.mjs && electron-vite build && electron-builder --win nsis --publish never",
+    "dist:store": "node ../../scripts/check-api-url.mjs && electron-vite build && electron-builder --win appx --publish never --config electron-builder.store.yml",
     "dist:local": "electron-vite build && electron-builder --win nsis --publish never -c.publish.url=http://localhost:3333/updates -c.nsis.artifactName=Meu-Ponto-TESTE-LOCAL-${version}.${ext}"
   },
   "devDependencies": {

@@ -86,14 +86,18 @@ estiver usando o computador. Quem tem a 0.1.0 precisa instalar a 0.2.0 à mão, 
    anterior.
 3. Gere o instalador com `MEUPONTO_API_URL`, como na etapa 4.
 4. No GitHub, crie uma Release com a tag `vX.Y.Z` e envie estes três arquivos de `apps/desktop/release`, sem mudar os
-   nomes:
+   nomes, mais uma cópia do instalador chamada `Meu-Ponto-Setup.exe`:
    - `Meu-Ponto-Setup-X.Y.Z.exe`
    - `Meu-Ponto-Setup-X.Y.Z.exe.blockmap`
    - `latest.yml`
+   - `Meu-Ponto-Setup.exe` (mantém o link de download abaixo)
 5. Publique como **Latest release**. Rascunho e _pre-release_ não chegam a ninguém.
 6. Abra `https://<serviço>.onrender.com/updates/latest.yml`: deve baixar um arquivo com a versão nova.
 
-Os três arquivos precisam ser da mesma geração. Se o instalador não bater com o `latest.yml`, o aplicativo recusa a
+Link para quem vai instalar, sempre com a versão mais recente:
+<https://github.com/Johnviti/meu-ponto/releases/latest/download/Meu-Ponto-Setup.exe>
+
+Os arquivos precisam ser da mesma geração. Se o instalador não bater com o `latest.yml`, o aplicativo recusa a
 atualização e continua na versão atual.
 
 O `.blockmap` permite baixar só o que mudou. Enviar também o da versão anterior é opcional e deixa menor a primeira
@@ -122,3 +126,26 @@ docker run --rm --env-file C:\caminho\do\projeto\.env.producao -v "${PWD}:/copia
 ```
 
 A versão da imagem precisa ser igual ou maior que a do banco. O arquivo tem dados pessoais: guarde como tal.
+
+## Microsoft Store
+
+A Store assina o pacote, o que evita o aviso de editor desconhecido, e passa a distribuir as atualizações.
+
+1. No Partner Center, reserve o nome em um produto **Aplicativo MSIX ou PWA**.
+2. Copie os três valores de **Identidade do produto** para
+   [electron-builder.store.yml](../apps/desktop/electron-builder.store.yml).
+3. Gere o pacote em `apps/desktop/release-store`:
+
+   ```powershell
+   $env:MEUPONTO_API_URL = 'https://<serviço>.onrender.com'
+   pnpm run dist:store
+   ```
+
+4. Envie o `.appx` pelo Partner Center. Textos em [loja/ficha.md](loja/ficha.md) e
+   [política de privacidade](loja/privacidade.md).
+
+A cada versão, suba o número antes: a Store recusa pacote repetido e versão começando em 0.
+
+Diferenças da versão da Store: não usa as Releases do GitHub, e a inicialização com o Windows é declarada em
+[appxmanifest.xml](../apps/desktop/resources/installer/appxmanifest.xml). Com a opção desligada em **Preferências**, o
+aplicativo abre e fecha em seguida.

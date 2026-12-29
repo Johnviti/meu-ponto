@@ -30,7 +30,7 @@ export function Sidebar({ session }: { session: Session }) {
           <Clock className="size-5" aria-hidden />
         </span>
         <span className="hidden text-lg font-bold tracking-tight text-navy min-[1160px]:inline">
-          Meu Ponto
+          Meu Ponto Certo
         </span>
       </div>
       {views.length > 1 && (

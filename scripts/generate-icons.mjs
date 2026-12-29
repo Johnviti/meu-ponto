@@ -77,14 +77,14 @@ function chunk(type, data) {
   return out;
 }
 
-function png(size, pixels) {
+function png(width, pixels, height = width) {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
   header.set([8, 6, 0, 0, 0], 8);
-  const rows = Buffer.alloc(size * (size * 4 + 1));
-  for (let y = 0; y < size; y++)
-    pixels.copy(rows, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
+  const rows = Buffer.alloc(height * (width * 4 + 1));
+  for (let y = 0; y < height; y++)
+    pixels.copy(rows, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
@@ -139,4 +139,30 @@ const images = SIZES.map((size) => {
   return { size, data: size === 256 ? file : dib(size, pixels) };
 });
 writeFileSync(`${OUT}icon.ico`, ico(images));
+
+// Imagens do pacote da Microsoft Store.
+const APPX = fileURLToPath(new URL('../apps/desktop/resources/installer/appx/', import.meta.url));
+mkdirSync(APPX, { recursive: true });
+
+/** O ícone no meio de uma área transparente. */
+function tile(width, height, size) {
+  const icon = draw(size);
+  const pixels = Buffer.alloc(width * height * 4);
+  const left = Math.floor((width - size) / 2);
+  const top = Math.floor((height - size) / 2);
+  for (let y = 0; y < size; y++)
+    icon.copy(pixels, ((top + y) * width + left) * 4, y * size * 4, (y + 1) * size * 4);
+  return png(width, pixels, height);
+}
+
+writeFileSync(`${APPX}StoreLogo.png`, tile(50, 50, 50));
+writeFileSync(`${APPX}Square44x44Logo.png`, tile(44, 44, 44));
+writeFileSync(`${APPX}Square150x150Logo.png`, tile(150, 150, 100));
+writeFileSync(`${APPX}Wide310x150Logo.png`, tile(310, 150, 100));
+// Na barra de tarefas, sem o quadrado de fundo.
+for (const size of [16, 24, 32, 48, 256])
+  writeFileSync(
+    `${APPX}Square44x44Logo.targetsize-${size}_altform-unplated.png`,
+    tile(size, size, size),
+  );
 console.log(`Ícones gravados em ${OUT}`);

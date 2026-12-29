@@ -17,7 +17,7 @@ export async function request<T>(call: () => Promise<Result<T>>): Promise<Result
       ok: false,
       error: {
         code: 'INTERNAL',
-        message: 'O aplicativo não respondeu. Tente de novo ou reinicie o Meu Ponto.',
+        message: 'O aplicativo não respondeu. Tente de novo ou reinicie o Meu Ponto Certo.',
       },
     };
   }

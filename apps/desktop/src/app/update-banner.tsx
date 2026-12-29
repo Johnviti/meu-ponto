@@ -29,7 +29,7 @@ export function UpdateBanner() {
         </Button>
       }
     >
-      <strong>Versão {version} pronta.</strong> O Meu Ponto fecha e abre de novo em alguns segundos.
+      <strong>Versão {version} pronta.</strong> O Meu Ponto Certo fecha e abre de novo em alguns segundos.
       Nada do que você registrou se perde.
     </Alert>
   );

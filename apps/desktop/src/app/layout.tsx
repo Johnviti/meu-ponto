@@ -40,7 +40,7 @@ export function Layout() {
   const { tracksTime } = session;
 
   useEffect(() => {
-    document.title = `${title} - Meu Ponto`;
+    document.title = `${title} - Meu Ponto Certo`;
     scroller.current?.scrollTo(0, 0);
   }, [title, pathname]);
 

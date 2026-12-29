@@ -47,7 +47,7 @@ export function SettingsPage() {
           <div className="divide-y divide-line">
             <Switch
               label="Iniciar com o Windows"
-              hint="Abre o Meu Ponto quando você entra no computador."
+              hint="Abre o Meu Ponto Certo quando você entra no computador."
               checked={settings.startWithWindows}
               disabled={busy}
               onChange={(startWithWindows) => void update({ startWithWindows })}
@@ -175,8 +175,8 @@ function AccountCard() {
         >
           <p>
             {tracksTime
-              ? 'Os lembretes e a sincronização param até você abrir o Meu Ponto novamente.'
-              : 'Ele sai também da bandeja, até você abrir o Meu Ponto novamente.'}
+              ? 'Os lembretes e a sincronização param até você abrir o Meu Ponto Certo novamente.'
+              : 'Ele sai também da bandeja, até você abrir o Meu Ponto Certo novamente.'}
           </p>
           {unsent > 0 && (
             <Alert tone="warning">
@@ -185,7 +185,7 @@ function AccountCard() {
                 'registro ainda não foi enviado',
                 'registros ainda não foram enviados',
               )}
-              . Continua tudo guardado neste computador: abra o Meu Ponto com internet para
+              . Continua tudo guardado neste computador: abra o Meu Ponto Certo com internet para
               sincronizar.
             </Alert>
           )}

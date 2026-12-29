@@ -209,12 +209,12 @@ try {
   );
   await assert.rejects(call('settings.update', { apiUrl: 'https://outro.exemplo.com' }));
   await signIn(demo.username);
-  await page.getByRole('heading', { name: 'Boas-vindas ao Meu Ponto' }).waitFor();
+  await page.getByRole('heading', { name: 'Boas-vindas ao Meu Ponto Certo' }).waitFor();
   assert.ok(
     await page.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth)),
   );
   await shot('real-boas-vindas');
-  const steps = await walkTour('Boas-vindas ao Meu Ponto');
+  const steps = await walkTour('Boas-vindas ao Meu Ponto Certo');
   assert.ok(steps.includes('Confira e assine') && steps.at(-1) === 'Pronto, você conhece tudo');
   assert.equal((await call('clock.getDashboard')).today.entries.length, 0);
   step(`tour do primeiro acesso: ${steps.length} passos, nenhuma marcação criada`);

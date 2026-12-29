@@ -38,7 +38,8 @@ if (!app.isPackaged)
     'userData',
     process.env['MEUPONTO_USER_DATA'] || join(app.getPath('appData'), 'Meu Ponto (dev)'),
   );
-app.setAppUserModelId('br.meuponto.desktop');
+// No pacote da Store quem identifica o aplicativo nas notificações é o manifesto.
+if (!process.windowsStore) app.setAppUserModelId('br.meuponto.desktop');
 registerScheme();
 
 // A trava depende do userData, por isso vem depois dele.
@@ -48,8 +49,8 @@ else app.quit();
 function fail(error: unknown): void {
   console.error(error);
   dialog.showErrorBox(
-    'Meu Ponto',
-    `Não foi possível abrir o Meu Ponto. Seus dados não foram apagados.\n\n${error instanceof Error ? error.message : ''}`,
+    'Meu Ponto Certo',
+    `Não foi possível abrir o Meu Ponto Certo. Seus dados não foram apagados.\n\n${error instanceof Error ? error.message : ''}`,
   );
   app.exit(1);
 }
@@ -88,6 +89,18 @@ function start(): void {
     return;
   }
 
+  // Na Store a inicialização é declarada no manifesto e não dá para desligá-la daqui: quem desligou a
+  // opção abre e fecha em silêncio.
+  if (
+    process.windowsStore &&
+    process.argv.includes(MINIMIZED_FLAG) &&
+    !core.settings.get().startWithWindows
+  ) {
+    core.close();
+    app.quit();
+    return;
+  }
+
   serveRenderer();
   lockDown();
   if (app.isPackaged) Menu.setApplicationMenu(null);
@@ -102,7 +115,7 @@ function start(): void {
       if (core.store.getMeta('trayNoticeShown')) return;
       core.store.setMeta('trayNoticeShown', '1');
       notify(
-        'O Meu Ponto continua aberto',
+        'O Meu Ponto Certo continua aberto',
         'Ele fica na bandeja, ao lado do relógio. Para encerrar, use Sair.',
       );
     },
@@ -134,7 +147,7 @@ function start(): void {
   };
 
   const applyLoginItem = () => {
-    if (!app.isPackaged) return;
+    if (!app.isPackaged || process.windowsStore) return;
     const openAtLogin = core.settings.get().startWithWindows;
     const args = [MINIMIZED_FLAG];
     // Gravar de novo religaria o que a pessoa desligou no Gerenciador de Tarefas.
@@ -145,7 +158,7 @@ function start(): void {
   const updater = new Updater((version) => {
     window.send(EVENTS.updateReady, version);
     if (!window.current?.isVisible())
-      notify('Versão nova do Meu Ponto', 'Já foi baixada. Clique para abrir e atualizar.');
+      notify('Versão nova do Meu Ponto Certo', 'Já foi baixada. Clique para abrir e atualizar.');
   });
   const update = guarded(() => {
     updater.check();
@@ -240,7 +253,7 @@ function warnRecovery({ damagedPath, restoredFrom, recoveredCount }: Recovery): 
   ];
   void dialog.showMessageBox({
     type: 'warning',
-    title: 'Meu Ponto',
+    title: 'Meu Ponto Certo',
     message: damagedPath
       ? 'O arquivo de dados deste computador estava danificado.'
       : 'O arquivo de dados deste computador não foi encontrado.',

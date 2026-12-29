@@ -100,7 +100,7 @@ export class MainWindow {
       minWidth: 960,
       minHeight: 640,
       show: false,
-      title: 'Meu Ponto',
+      title: 'Meu Ponto Certo',
       icon: windowIcon,
       autoHideMenuBar: true,
       webPreferences,

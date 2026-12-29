@@ -21,10 +21,10 @@ export class AppTray {
     // Remontar o menu a cada evento o fecharia na mão do usuário.
     if (this.shown === journey + sync) return;
     this.shown = journey + sync;
-    this.tray.setToolTip(['Meu Ponto', journey, sync].filter(Boolean).join('\n'));
+    this.tray.setToolTip(['Meu Ponto Certo', journey, sync].filter(Boolean).join('\n'));
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Abrir Meu Ponto', click: this.open },
+        { label: 'Abrir Meu Ponto Certo', click: this.open },
         { type: 'separator' },
         ...(journey ? [{ label: journey, enabled: false }] : []),
         { label: sync, enabled: false },

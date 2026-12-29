@@ -206,7 +206,7 @@ function migrate(db: Database, { migrations, backupDir, now }: OpenOptions): voi
   const latest = migrations.at(-1)?.version ?? 0;
   if (current > latest)
     throw new Error(
-      'Os dados foram gravados por uma versão mais nova do Meu Ponto. Atualize o app.',
+      'Os dados foram gravados por uma versão mais nova do Meu Ponto Certo. Atualize o app.',
     );
   const pending = migrations.filter((m) => m.version > current);
   if (pending.length === 0) return;

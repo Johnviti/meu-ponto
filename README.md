@@ -1,4 +1,4 @@
-# Meu Ponto
+# Meu Ponto Certo
 
 Aplicativo Windows de controle de ponto para home office. Funciona sem internet, sincroniza com o servidor quando a
 conexão volta e, a cada mês, o colaborador confere e assina o próprio cartão de ponto. Gestores e RH usam o mesmo

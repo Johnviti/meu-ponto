@@ -36,7 +36,7 @@ export function LoginPage() {
             <span className="flex size-9 items-center justify-center rounded-control bg-navy text-white">
               <Clock className="size-5" aria-hidden />
             </span>
-            Meu Ponto
+            Meu Ponto Certo
           </p>
           <DeskIllustration className="mx-auto w-full max-w-md" />
           <p className="max-w-sm text-2xl leading-8 font-bold tracking-tight text-navy">
