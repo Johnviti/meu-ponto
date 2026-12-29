@@ -29,7 +29,7 @@ export function Sidebar({ session }: { session: Session }) {
         <span className="flex size-9 items-center justify-center rounded-control bg-navy text-white">
           <Clock className="size-5" aria-hidden />
         </span>
-        <span className="hidden text-lg font-bold tracking-tight text-navy min-[1160px]:inline">
+        <span className="hidden whitespace-nowrap text-base font-bold tracking-tight text-navy min-[1160px]:inline">
           Meu Ponto Certo
         </span>
       </div>
