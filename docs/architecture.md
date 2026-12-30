@@ -69,11 +69,11 @@ Quase todos são colaboradores e marcam o próprio ponto. Os papéis `manager` (
 pessoa pode ter os dois. Quem só gerencia pode ter uma conta sem ponto (`users.tracks_time = false`): vê apenas as visões
 dos seus papéis e não aparece nas listas de ponto. O menu mostra só as visões que ela tem:
 
-| Visão        | Quem            | O que faz                                                                                          |
-| ------------ | --------------- | -------------------------------------------------------------------------------------------------- |
-| Meu ponto    | todos           | Marca, confere, pede ajuste e assina. Funciona sem internet                                        |
-| Minha equipe | papel `manager` | Situação de agora, pedidos e cartões de quem **responde diretamente** a ele (`users.manager_id`)   |
-| RH           | papel `hr`      | O mesmo para todos, mais empresa, cadastro de pessoas, jornadas, papéis e conferência de marcações |
+| Visão        | Quem            | O que faz                                                                                                 |
+| ------------ | --------------- | --------------------------------------------------------------------------------------------------------- |
+| Meu ponto    | todos           | Marca, confere, pede ajuste e assina. Funciona sem internet                                               |
+| Minha equipe | papel `manager` | Situação de agora, pedidos e cartões de quem responde a ele (`users.manager_id`), direta ou indiretamente |
+| RH           | papel `hr`      | O mesmo para todos, mais empresa, cadastro de pessoas, jornadas, papéis e conferência de marcações        |
 
 - **Quem decide é a API.** O papel é lido do banco a cada chamada e conferido de novo dentro da transação que grava;
   retirar um papel vale na hora. O aplicativo recebe os papéis no pull só para montar o menu.
@@ -86,7 +86,8 @@ dos seus papéis e não aparece nas listas de ponto. O menu mostra só as visõe
   auditoria nem fica no computador.
 - Um pedido é decidido uma vez só, pelo gestor ou pelo RH, o que vier primeiro. Recusar exige explicação. A decisão
   chega à pessoa com o nome de quem decidiu e fica em `audit_logs` com `actor_id`.
-- Não dá para tirar o papel de gestor de quem ainda tem equipe, nem para duas pessoas serem gestoras uma da outra.
+- Não dá para tirar o papel de gestor de quem ainda tem equipe, nem para o cadastro fechar um ciclo de gestores.
+- A equipe desce pela hierarquia: o gestor de um gestor vê e decide também o que é da equipe dele.
 - As visões de gestor e RH **precisam de internet** e nada delas é gravado no computador, que pode ser compartilhado.
   Só sai um arquivo se a pessoa salvar um PDF: o cartão de alguém, ou o relatório do período com o resumo da equipe e o
   cartão de cada um.

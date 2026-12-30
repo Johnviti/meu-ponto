@@ -215,7 +215,10 @@ export function AccessFields(
         />
       </div>
       {tracksTime && (
-        <Field label="Responde a" hint="Quem decide os pedidos desta pessoa, além do RH.">
+        <Field
+          label="Responde a"
+          hint="Quem decide os pedidos desta pessoa. Os gestores acima e o RH também podem."
+        >
           {(field) => (
             <Select
               {...field}

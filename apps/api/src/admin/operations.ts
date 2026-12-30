@@ -892,6 +892,17 @@ export interface SignatureStatus {
   suspicious: number;
 }
 
+/**
+ * Subconsulta com a equipe de um gestor: quem responde a ele e, descendo, quem responde a essas
+ * pessoas. O union descarta repetidos, então termina mesmo que o cadastro tenha um ciclo.
+ */
+export const teamOf = (param: string): string =>
+  `(with recursive team as (
+      select id from users where manager_id = ${param}
+      union
+      select u.id from users u join team t on u.manager_id = t.id
+    ) select id from team where id <> ${param})`;
+
 /** Quem bate ponto. managerId: só a equipe dele. Sem ele, todos os ativos. */
 export async function reportStatus(
   db: Queryable,
@@ -900,7 +911,7 @@ export async function reportStatus(
   managerId: string | null = null,
 ): Promise<SignatureStatus[]> {
   const users = await db.query<UserRow>(
-    `select * from users where status = 'active' and tracks_time and ($1::uuid is null or manager_id = $1)
+    `select * from users where status = 'active' and tracks_time and ($1::uuid is null or id in ${teamOf('$1')})
      order by name, id`,
     [managerId],
   );
@@ -1015,9 +1026,13 @@ async function checkManager(tx: Queryable, user: UserRow, managerId: string): Pr
   if (manager.status !== 'active') throw new SetupError(`${manager.name} está inativo.`);
   if (!(await loadRoles(tx, managerId)).includes('manager'))
     throw new SetupError(`${manager.name} não tem o papel de gestor.`);
-  if (manager.manager_id === user.id)
+  const [below] = await tx.query(`select 1 where $2::uuid in ${teamOf('$1')}`, [
+    user.id,
+    managerId,
+  ]);
+  if (below)
     throw new SetupError(
-      `${manager.name} responde a ${user.name}: um aprovaria os pedidos do outro.`,
+      `${manager.name} é da equipe de ${user.name}: um aprovaria os pedidos do outro.`,
     );
 }
 

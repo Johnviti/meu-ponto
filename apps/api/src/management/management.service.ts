@@ -31,6 +31,7 @@ import {
   reportStatus,
   reviewAdjustment,
   setAccess,
+  teamOf,
   voidEntry,
 } from '../admin/operations.js';
 import { suspiciousEntries } from '../admin/queries.js';
@@ -82,7 +83,7 @@ export class ManagementService {
       `select u.*, (select name from users m where m.id = u.manager_id) as manager_name,
          (select max(last_sync_at) from devices d where d.user_id = u.id) as last_sync_at
        from users u
-       where ($1::uuid is null or u.manager_id = $1) and (u.status = 'active' or $2)
+       where ($1::uuid is null or u.id in ${teamOf('$1')}) and (u.status = 'active' or $2)
        order by u.name, u.id`,
       [managerFilter(viewer), inactiveToo],
     );
@@ -95,7 +96,7 @@ export class ManagementService {
       const [row] = await this.db.query<{ total: number }>(
         `select count(*)::int as total from adjustment_requests a join users u on u.id = a.user_id
          where a.status = 'pending' and ($1::uuid is null or a.user_id <> $1)
-           and ($1::uuid is null or (u.manager_id = $1 and u.status = 'active'))`,
+           and ($1::uuid is null or (u.id in ${teamOf('$1')} and u.status = 'active'))`,
         [managerId],
       );
       return row!.total;
@@ -174,7 +175,7 @@ export class ManagementService {
        from adjustment_requests a join users u on u.id = a.user_id
        join devices d on d.user_id = a.user_id and d.id = a.device_id
        left join time_entries e on e.id = a.time_entry_id
-       where ($1::uuid is null or (u.manager_id = $1 and u.status = 'active'))
+       where ($1::uuid is null or (u.id in ${teamOf('$1')} and u.status = 'active'))
          and (a.status = 'pending') = $2
        order by case when $2 then a.recorded_at_server end, a.reviewed_at desc, a.id limit $3`,
       [managerFilter(viewer), list === 'pending', PAGE_SIZE + 1],

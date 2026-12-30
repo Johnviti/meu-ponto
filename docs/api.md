@@ -80,7 +80,7 @@ Erros vêm sempre como `{ "code", "message" }`, com a mensagem em português. Os
 | `POST /sync/push`        | `Bearer`; `pushRequestSchema` → `pushResponseSchema`                                                                |
 | `GET /sync/pull?cursor=` | `Bearer`; → `pullResponseSchema`. Repita com o novo cursor enquanto `hasMore`                                       |
 
-Gestor e RH, sempre com `Bearer`. `:scope` é `team` (exige o papel `manager`; só quem responde a ele) ou `hr` (exige
+Gestor e RH, sempre com `Bearer`. `:scope` é `team` (exige o papel `manager`; só quem responde a ele, direta ou indiretamente) ou `hr` (exige
 `hr`; todos). Os formatos estão em `packages/shared/src/schemas/management.ts`.
 
 | Rota                                                | Corpo / resposta                                        |

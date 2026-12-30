@@ -102,6 +102,27 @@ describe('acesso por papel', () => {
 });
 
 describe('alcance do gestor', () => {
+  it('alcança quem responde aos gestores abaixo dele, sem subir nem fechar ciclo', async () => {
+    const top = await person(['manager']);
+    const middle = await person(['manager'], top.id);
+    const bottom = await person([], middle.id);
+    const request = await correction(bottom);
+    const team = async (s: Session) =>
+      overviewSchema
+        .parse((await get(s, 'team/overview').expect(200)).body)
+        .people.map((p) => p.id)
+        .sort();
+    expect(await team(top)).toEqual([middle.id, bottom.id].sort());
+    expect(await team(middle)).toEqual([bottom.id]);
+    expect((await get(top, 'pending').expect(200)).body.team).toBe(1);
+    await get(top, `team/people/${bottom.id}/card`).expect(200);
+    await get(middle, `team/people/${top.id}/card`).expect(404);
+    await expect(setAccess(api.db, top.id, { managerId: middle.id }, CLI)).rejects.toThrow(
+      /é da equipe de/,
+    );
+    await post(top, `team/adjustments/${request}/decision`, { decision: 'approved' }).expect(200);
+  });
+
   it('vê só a própria equipe em todas as consultas', async () => {
     const { manager, member, outsider } = await company();
     await correction(member);
@@ -366,7 +387,9 @@ describe('RH', () => {
     expect(await message(access(hr.id, ['hr', 'manager'], null))).toMatch(/403 .*próprio acesso/);
 
     await access(member.id, ['manager'], manager.id).expect(200);
-    expect(await message(access(manager.id, ['manager'], member.id))).toMatch(/409 .*responde a/);
+    expect(await message(access(manager.id, ['manager'], member.id))).toMatch(
+      /409 .*é da equipe de/,
+    );
     const [log] = await api.db.query<{ actor_id: string; detail: { after: { roles: Role[] } } }>(
       "select * from audit_logs where user_id = $1 and action = 'user.access' order by id desc",
       [member.id],

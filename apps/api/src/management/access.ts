@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import type { ManagementScope, Role } from '@meuponto/shared';
 import type { Request } from 'express';
-import { hasRecords, type Actor } from '../admin/operations.js';
+import { hasRecords, teamOf, type Actor } from '../admin/operations.js';
 import type { AuthContext } from '../auth/auth.service.js';
 import { ApiException } from '../common/errors.js';
 import { NotFoundError } from '../config.js';
@@ -64,7 +64,7 @@ export const CurrentViewer = createParamDecorator(
     context.switchToHttp().getRequest<ManagedRequest>().viewer!,
 );
 
-/** Para o filtro "($n::uuid is null or manager_id = $n)" das consultas. */
+/** Para o filtro "($n::uuid is null or id in teamOf($n))" das consultas. */
 export const managerFilter = (viewer: Viewer): string | null =>
   viewer.scope === 'team' ? viewer.userId : null;
 
@@ -72,7 +72,7 @@ export const managerFilter = (viewer: Viewer): string | null =>
 export async function assertVisible(q: Queryable, viewer: Viewer, userId: string): Promise<void> {
   const [person] = await q.query(
     `select 1 from users where id = $1
-       and ($2::uuid is null or (manager_id = $2 and status = 'active'))`,
+       and ($2::uuid is null or (id in ${teamOf('$2')} and status = 'active'))`,
     [userId, managerFilter(viewer)],
   );
   if (!person) throw new NotFoundError('Registro não encontrado ou fora da sua equipe.');
