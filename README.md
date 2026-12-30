@@ -4,7 +4,7 @@ Aplicativo Windows de controle de ponto para home office. Funciona sem internet,
 conexão volta e, a cada mês, o colaborador confere e assina o próprio cartão de ponto. Gestores e RH usam o mesmo
 aplicativo, com visões próprias: **Minha equipe** e **RH**.
 
-Versão atual: **0.2.0**. O RH cadastra feriados, férias, folgas,
+Versão atual: **1.1.0**. O RH cadastra feriados, férias, folgas,
 abonos de horas e afastamentos em **RH > Calendário**; quem aprova uma justificativa escolhe abonar ou descontar. O
 aplicativo abre com o Windows (dá para desligar em Preferências) e se atualiza sozinho.
 

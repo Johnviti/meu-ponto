@@ -3,7 +3,7 @@
   "productName": "Meu Ponto",
   "description": "Controle de ponto para home office",
   "author": "Meu Ponto",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
