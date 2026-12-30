@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import {
+  bankDueState,
   toLocal,
   type ManagementScope,
   type OverviewPerson,
@@ -19,8 +20,8 @@ import { useQuery } from '@/hooks/use-query';
 import { useRefresh } from '@/hooks/use-refresh';
 import { useSession } from '@/hooks/use-session';
 import { cn } from '@/lib/cn';
-import { formatInstant, formatReference, timeOf } from '@/lib/dates';
-import { formatHours, plural } from '@/lib/format';
+import { formatDate, formatInstant, formatReference, timeOf } from '@/lib/dates';
+import { formatHours, formatShort, plural } from '@/lib/format';
 import { SITUATION_LABELS } from '@/lib/labels';
 import { viewBase } from '@/lib/views';
 import { WelcomeCard } from './welcome-card';
@@ -51,6 +52,13 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
 
   const people = data?.people ?? [];
   const late = people.filter((p) => p.today.late).length;
+  const expiring = people
+    .flatMap((person) => {
+      const due = person.period.bankDue;
+      const state = due && bankDueState(due, person.today.date);
+      return due && state ? [{ person, due, state }] : [];
+    })
+    .sort((a, b) => a.due.deadline.localeCompare(b.due.deadline));
   const visible = people.filter(
     (p) => (!situation || p.today.situation === situation) && matches(p, search),
   );
@@ -109,6 +117,22 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
               O cartão de quem pediu só muda depois dela.
             </Alert>
           )}
+          {expiring.length > 0 && (
+            <Alert tone={expiring.some((e) => e.state === 'overdue') ? 'danger' : 'warning'}>
+              <strong>Banco de horas: folga a programar.</strong>
+              <ul className="tabular mt-1 space-y-0.5">
+                {expiring.map(({ person, due, state }) => (
+                  <li key={person.id}>
+                    {state === 'overdue'
+                      ? `${person.name}: há horas vencidas desde ${formatDate(due.deadline)}; ${formatShort(due.minutes)} para compensar.`
+                      : due.lastDeadline === due.deadline
+                        ? `${person.name} precisa folgar ${formatShort(due.minutes)} até ${formatDate(due.deadline)}.`
+                        : `${person.name} precisa folgar ${formatShort(due.minutes)} até ${formatDate(due.lastDeadline)}; a parte mais antiga vence em ${formatDate(due.deadline)}.`}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SearchBox value={search} onChange={setSearch} />
             <RefreshButton
@@ -129,7 +153,7 @@ export function OverviewPage({ scope }: { scope: ManagementScope }) {
                     <th className={cn(thClass, 'w-[13%] text-right')}>
                       Horas em {formatReference(data.reference)}
                     </th>
-                    <th className={cn(thClass, 'w-[11%] text-right')}>Banco</th>
+                    <th className={cn(thClass, 'w-[13%] text-right')}>Banco</th>
                     <th className={cn(thClass, 'pl-5')}>Atenção</th>
                     <th className={cn(thClass, 'w-[92px] rounded-r-control')}>
                       <span className="sr-only">Abrir</span>
@@ -192,6 +216,11 @@ function Row(props: { person: OverviewPerson; scope: ManagementScope; timezone: 
         )}
       >
         {formatHours(period.bankMinutes)}
+        {period.bankDue && (
+          <span className="block text-xs font-normal text-muted">
+            folgar até {formatDate(period.bankDue.deadline)}
+          </span>
+        )}
       </td>
       <td className="py-3 pr-3 pl-5">
         <span className="flex flex-wrap gap-1.5">

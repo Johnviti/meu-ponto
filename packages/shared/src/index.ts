@@ -10,3 +10,4 @@ export * from './rules/report.js';
 export * from './rules/cnpj.js';
 export * from './rules/holidays.js';
 export * from './rules/adjustment.js';
+export * from './rules/bank.js';

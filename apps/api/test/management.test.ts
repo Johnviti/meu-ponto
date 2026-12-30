@@ -218,6 +218,22 @@ describe('decisão de solicitações', () => {
     });
   });
 
+  it('ao aprovar uma justificativa, o gestor diz se abona ou desconta', async () => {
+    const { manager, member } = await company();
+    const justify = async (date: string) => {
+      const request = member.adjustment({ kind: 'justification', workDate: date });
+      await member.push(request);
+      return request.payload.id;
+    };
+    const [excused, debit] = [await justify('2026-11-10'), await justify('2026-11-11')];
+    const decide = (id: string, answer: object) =>
+      post(manager, `team/adjustments/${id}/decision`, answer).expect(200);
+    await decide(excused, { decision: 'approved', excused: true });
+    await decide(debit, { decision: 'approved', excused: false });
+    const found = (await member.pull()).adjustments.map((a) => [a.request.id, a.request.excused]);
+    expect(Object.fromEntries(found)).toEqual({ [excused]: true, [debit]: false });
+  });
+
   it('só o RH decide o próprio pedido, e o nome dele fica registrado', async () => {
     const hr = await person(['hr', 'manager']);
     const id = await correction(hr);

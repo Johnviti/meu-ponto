@@ -46,8 +46,14 @@ export function reportCsv(report: MonthlyReport): string {
     const punches = EVENT_TYPES.map(
       (type) => effective.find((e) => e.eventType === type)?.localDatetime.slice(11, 16) ?? '',
     );
-    const status = day.exception
-      ? `${STATUS_LABELS[day.status]} (${day.exception.label})`
+    const notes = [
+      ...(day.exception ? [day.exception.label] : []),
+      ...day.allowances.map((a) =>
+        a.kind === 'partial' ? `${a.label}, abono de ${formatMinutes(a.minutes ?? 0)}` : a.label,
+      ),
+    ];
+    const status = notes.length
+      ? `${STATUS_LABELS[day.status]} (${notes.join('; ')})`
       : STATUS_LABELS[day.status];
     return [
       formatDate(day.date),
@@ -56,7 +62,11 @@ export function reportCsv(report: MonthlyReport): string {
       formatMinutes(day.workedMinutes),
       formatMinutes(day.expectedMinutes),
       formatMinutes(day.balanceMinutes),
-      text(day.occurrences.map((o) => OCCURRENCE_LABELS[o.kind]).join(', ')),
+      text(
+        day.occurrences
+          .map((o) => OCCURRENCE_LABELS[o.kind] + (o.excusedMinutes ? ' (abonado)' : ''))
+          .join(', '),
+      ),
       text(day.adjustments.map((a) => a.reason).join(' | ')),
     ].join(';');
   });

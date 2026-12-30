@@ -11,6 +11,7 @@ export type NewAdjustment = z.infer<typeof s.newAdjustmentSchema>;
 export type ReportSignature = z.infer<typeof s.reportSignatureSchema>;
 export type WorkSchedule = z.infer<typeof s.workScheduleSchema>;
 export type DayException = z.infer<typeof s.dayExceptionSchema>;
+export type Allowance = z.infer<typeof s.allowanceSchema>;
 export type Company = z.infer<typeof s.companySchema>;
 export type UserProfile = z.infer<typeof s.userProfileSchema>;
 export type RemoteConfig = z.infer<typeof s.remoteConfigSchema>;

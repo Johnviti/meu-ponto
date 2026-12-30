@@ -195,12 +195,13 @@ export class ManagementService {
     return { items, hasMore: rows.length > PAGE_SIZE };
   }
 
-  async decide(viewer: Viewer, id: string, { decision, note }: DecisionRequest): Promise<void> {
+  async decide(viewer: Viewer, id: string, answer: DecisionRequest): Promise<void> {
+    const { decision, note, excused } = answer;
     await reviewAdjustment(
       this.db,
       id,
       decision,
-      { ...actorOf(viewer, { ownPunches: true }), note: note || null },
+      { ...actorOf(viewer, { ownPunches: true }), note: note || null, excused },
       this.config.now(),
     );
   }
@@ -317,16 +318,19 @@ function summarize(data: ReportData, now: Date): Pick<OverviewPerson, 'today' | 
   const schedule = day.scheduleCode === null ? null : scheduleFor(date, config.schedules);
   const situation = situationOf(day);
   const past = report.days.filter((d) => d.date < date);
+  // Folga compensada não é atraso: não se espera a pessoa.
+  const compensation = day.allowances.find((a) => a.kind === 'compensation');
   return {
     today: {
       date,
-      situation,
+      situation: compensation && situation === 'not_started' ? 'off' : situation,
       late:
+        !compensation &&
         situation === 'not_started' &&
         !!schedule &&
         minutesFromWorkDate(date, nowLocal) >
           timeToMinutes(schedule.expectedStart) + schedule.tolerancePerPunchMinutes,
-      exception: day.exception?.label ?? null,
+      exception: day.exception?.label ?? compensation?.label ?? null,
       expectedStart: schedule?.expectedStart ?? null,
       marks: day.entries
         .filter((e) => day.effectiveEntryIds.includes(e.id))
@@ -338,6 +342,7 @@ function summarize(data: ReportData, now: Date): Pick<OverviewPerson, 'today' | 
       bankMinutes: report.bank.finalMinutes,
       inconsistentDays: past.filter((d) => d.status === 'inconsistent').length,
       absences: report.totals.absences,
+      bankDue: report.bankDue,
     },
   };
 }

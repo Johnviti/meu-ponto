@@ -379,7 +379,7 @@ describe('calendário', () => {
   const calendar = async (hr: Session, year: number) =>
     calendarSchema.parse((await get(hr, `calendar?year=${year}`).expect(200)).body).items;
   const vacation = (userId: string, extra: Partial<NewAbsence> = {}): NewAbsence => ({
-    ...{ userId, from: '2031-12-20', to: '2032-01-08', kind: 'leave', label: 'Férias' },
+    ...{ userId, from: '2031-12-20', to: '2032-01-08', kind: 'leave', label: 'Férias', minutes: null },
     ...extra,
   });
 
@@ -417,6 +417,51 @@ describe('calendário', () => {
       { action: 'exception.add', actor_id: hr.id },
       { action: 'exception.remove', actor_id: hr.id },
     ]);
+  });
+
+  it('abono de horas e folga compensada chegam à parte, sem esconder o feriado', async () => {
+    const hr = await person(['hr']);
+    const target = await person();
+    const day = { from: '2034-04-21', to: '2034-04-21', minutes: null };
+    await post(hr, 'calendar', {
+      ...day,
+      userId: null,
+      kind: 'holiday',
+      label: 'Tiradentes',
+    }).expect(200);
+    const partial = {
+      ...day,
+      userId: target.id,
+      kind: 'partial' as const,
+      label: 'Atestado médico',
+      minutes: 240,
+    };
+    await post(hr, 'calendar', partial).expect(200);
+    await post(hr, 'calendar', {
+      ...day,
+      from: '2034-04-24',
+      to: '2034-04-24',
+      userId: null,
+      kind: 'compensation',
+      label: 'Folga compensada',
+    }).expect(200);
+
+    const { config } = (
+      await api.http().get('/sync/pull').set('Authorization', target.bearer).expect(200)
+    ).body;
+    const of2034 = (list: { date: string }[]) => list.filter((e) => e.date.startsWith('2034'));
+    expect(of2034(config.exceptions)).toMatchObject([{ kind: 'holiday' }]);
+    expect(of2034(config.allowances)).toMatchObject([
+      { kind: 'partial', minutes: 240 },
+      { kind: 'compensation', minutes: null },
+    ]);
+    expect((await calendar(hr, 2034)).find((i) => i.kind === 'partial')?.minutes).toBe(240);
+    const status = async (extra: object) =>
+      (await post(hr, 'calendar', { ...partial, from: '2034-05-02', to: '2034-05-02', ...extra }))
+        .status;
+    expect(await status({ minutes: null })).toBe(400);
+    expect(await status({ userId: null })).toBe(400);
+    expect(await status({ to: '2034-05-03' })).toBe(400);
   });
 
   it('feriados nacionais completam o ano sem trocar o que já existe', async () => {

@@ -78,6 +78,7 @@ export function configFor(id: string, name: string): RemoteConfig {
       },
     ],
     exceptions: [],
+    allowances: [],
     roles: [],
     tracksTime: true,
   };

@@ -1,12 +1,15 @@
 import type {
   AdjustmentRequest,
+  Allowance,
   CardStatus,
   DayException,
+  DaySummary,
   EventType,
   Role,
   Situation,
   SyncStatus,
 } from '@meuponto/shared';
+import { formatShort } from './format';
 import type { ReportStatus, SyncItem } from './api';
 
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
@@ -79,6 +82,27 @@ export const ADJUSTMENT_STATUS_LABELS: Record<AdjustmentRequest['status'], Label
   approved: { text: 'Aprovada', tone: 'success' },
   rejected: { text: 'Recusada', tone: 'danger' },
 };
+
+/** A justificativa aprovada diz o que aconteceu com as horas. */
+export function adjustmentStatusLabel({
+  status,
+  excused,
+}: Pick<AdjustmentRequest, 'status' | 'excused'>): Label {
+  if (status !== 'approved' || excused === null) return ADJUSTMENT_STATUS_LABELS[status];
+  return excused
+    ? { text: 'Abonada', tone: 'success' }
+    : { text: 'Aceita, com desconto', tone: 'primary' };
+}
+
+export const allowanceLabel = ({ kind, label, minutes }: Allowance): string =>
+  kind === 'partial' ? `${label} (abono de ${formatShort(minutes ?? 0)})` : label;
+
+/** O que o calendário diz sobre o dia; null num dia comum. */
+export const calendarNote = (day: Pick<DaySummary, 'exception' | 'allowances'>): string | null =>
+  [
+    ...(day.exception ? [exceptionLabel(day.exception)] : []),
+    ...day.allowances.map(allowanceLabel),
+  ].join(' · ') || null;
 
 export const exceptionLabel = (exception: DayException): string =>
   exception.kind === 'holiday' ? `Feriado: ${exception.label}` : exception.label;

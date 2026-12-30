@@ -118,8 +118,16 @@ completa enquanto não tem nenhum registro de ponto; depois, outra pessoa do RH 
 na resposta: não fica no banco nem na auditoria.
 
 No calendário, `userId` nulo vale para todos. Feriado é sempre para todos; férias e afastamentos, para uma pessoa; folga,
-para um ou para todos. O intervalo vai até um ano. Feriados estaduais, municipais e pontos facultativos são incluídos à
+para um ou para todos. A folga abonada (`day_off`) não desconta; a folga compensada (`compensation`) desconta do banco;
+o abono de horas (`partial`, um dia e uma pessoa, com `minutes`) cobre até aquele total do débito. O intervalo vai até um ano. Feriados estaduais, municipais e pontos facultativos são incluídos à
 mão. Mudar dias já assinados altera o cartão e pede nova assinatura.
+
+Ao aprovar uma justificativa, `excused: true` abona o débito do dia e `excused: false` o mantém (na CLI,
+`adjustments:approve --abonar`). Justificativas aprovadas antes dessa escolha continuam descontando.
+
+As horas do banco precisam ser compensadas em 180 dias (`BANK_DEADLINE_DAYS`, acordo individual: CLT, art. 59, § 5º),
+começando pelas mais antigas; o saldo trazido na implantação conta a partir dela. Gestor e RH veem o aviso nos 60 dias
+anteriores ao prazo.
 
 O `overview` recalcula o banco de horas de cada pessoa. Com 200 pessoas e um ano de marcações, levou 4 s no banco
 embutido; por isso a tela do RH só se atualiza sozinha a cada 5 minutos.

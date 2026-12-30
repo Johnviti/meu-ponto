@@ -152,6 +152,7 @@ export async function startApi(overrides: Partial<AppConfig> = {}) {
           reviewedBy: null,
           reviewedAt: null,
           reviewNote: null,
+          excused: null,
           createdAt: '2026-11-11T12:00:00.000Z',
           ...extra,
         };

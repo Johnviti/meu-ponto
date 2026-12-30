@@ -3,7 +3,7 @@ import {
   formatCnpj,
   isCnpj,
   nationalHolidays,
-  availableActions, buildMonthlyReport, canonicalReportJson, effectiveEntries, formatMinutes, isBreakPending, journeyState, localDateTimeSchema, localToUtc,
+  availableActions, bankDue, bankDueState, buildMonthlyReport, canonicalReportJson, effectiveEntries, formatMinutes, isBreakPending, journeyState, localDateTimeSchema, localToUtc,
   periodForDate, periodOf, resolveWorkDate, summarizeDay, toLocal, type EventType, type RemoteConfig, type TimeEntry,
 } from '../src/index.js';
 
@@ -189,5 +189,65 @@ describe('feriados nacionais', () => {
     const dates = nationalHolidays(2027).map((h) => h.date);
     expect(dates).toHaveLength(10);
     expect(dates).toEqual([...dates].sort());
+  });
+});
+
+describe('abono e folga compensada', () => {
+  const late = () => day('2026-11-10', ['09:00', '12:00', '13:00', '17:00']);
+  const justification = (excused: boolean | null, status: 'pending' | 'approved' | 'rejected' = 'approved') => ({
+    id: U, userId: U, deviceId: U, kind: 'justification' as const, workDate: '2026-11-10', timeEntryId: null, eventType: null,
+    requestedLocalDatetime: null, reason: 'Consulta', status, reviewedBy: null, reviewedAt: null, reviewNote: null, excused,
+    createdAt: '2026-11-11T10:00:00.000Z',
+  });
+  const summary = (extra: Partial<Parameters<typeof summarizeDay>[0]>) =>
+    summarizeDay({ date: '2026-11-10', today: '2026-12-28', trackingStartDate: '2026-11-03', schedules: config.schedules, exceptions: [], entries: late(), adjustments: [], ...extra });
+  const partial = (minutes: number) => ({ id: U, date: '2026-11-10', kind: 'partial' as const, label: 'Atestado médico', minutes });
+  const compensation = { id: U, date: '2026-11-10', kind: 'compensation' as const, label: 'Folga compensada', minutes: null };
+
+  it('justificativa abonada zera o débito; as outras decisões mantêm', () => {
+    expect(summary({ adjustments: [justification(true)] }).balanceMinutes).toBe(0);
+    expect(summary({ adjustments: [justification(true)] }).occurrences).toEqual([{ kind: 'late_entry', minutes: 0, excusedMinutes: 60 }]);
+    for (const adjustment of [justification(false), justification(null), justification(null, 'pending'), justification(true, 'rejected')])
+      expect(summary({ adjustments: [adjustment] }).balanceMinutes).toBe(-60);
+  });
+
+  it('abono de horas cobre até o total lançado e nunca gera crédito', () => {
+    expect(summary({ allowances: [partial(40)] }).balanceMinutes).toBe(-20);
+    expect(summary({ allowances: [partial(180)] }).balanceMinutes).toBe(0);
+    expect(summary({ entries: [], allowances: [partial(240)] }).balanceMinutes).toBe(-240);
+  });
+
+  it('folga compensada debita o banco sem contar como ausência', () => {
+    const off = summary({ entries: [], allowances: [compensation] });
+    expect(off.occurrences).toEqual([{ kind: 'compensation', minutes: -480 }]);
+    const report = buildMonthlyReport({ reference: '2026-11', config: { ...config, allowances: [compensation] }, entries: [], adjustments: [], today: '2026-11-10' });
+    expect(report.days.find((d) => d.date === '2026-11-10')!.balanceMinutes).toBe(0);
+  });
+
+  it('só decisão nova muda o texto assinado', () => {
+    const entries = late();
+    const json = (adjustments: ReturnType<typeof justification>[]) =>
+      canonicalReportJson(buildMonthlyReport({ reference: '2026-11', config, entries, adjustments, today: '2026-12-28' }));
+    expect(json([justification(null)])).toBe(json([justification(null, 'pending')]));
+    expect(json([justification(null)])).not.toContain('allowances');
+    expect(json([justification(false)])).not.toBe(json([justification(null)]));
+  });
+});
+
+describe('prazo do banco de horas', () => {
+  it('vence primeiro o crédito mais antigo que sobrou', () => {
+    expect(bankDue([{ date: '2026-01-10', minutes: 60 }, { date: '2026-02-10', minutes: 30 }, { date: '2026-03-01', minutes: -45 }], '2026-03-01'))
+      .toEqual({ minutes: 15, deadline: '2026-07-09', lastDeadline: '2026-07-09' });
+    expect(bankDue([{ date: '2026-01-10', minutes: -60 }, { date: '2026-02-10', minutes: 90 }], '2026-03-01'))
+      .toEqual({ minutes: 30, deadline: '2026-08-09', lastDeadline: '2026-08-09' });
+    expect(bankDue([{ date: '2026-01-10', minutes: 60 }, { date: '2026-02-10', minutes: -60 }], '2026-03-01')).toBeNull();
+  });
+  it('soma o que vence dentro da janela do aviso', () => {
+    const entries = ['2026-01-10', '2026-01-20', '2026-03-10'].map((date) => ({ date, minutes: 30 }));
+    expect(bankDue(entries, '2026-06-01')).toEqual({ minutes: 60, deadline: '2026-07-09', lastDeadline: '2026-07-19' });
+  });
+  it('avisa só quando o prazo está perto ou passou', () => {
+    const due = { minutes: 60, deadline: '2026-07-09', lastDeadline: '2026-07-09' };
+    expect(['2026-04-01', '2026-06-01', '2026-07-10'].map((today) => bankDueState(due, today))).toEqual([null, 'soon', 'overdue']);
   });
 });

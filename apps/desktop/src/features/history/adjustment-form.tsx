@@ -56,6 +56,7 @@ export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: Adjustm
   const [eventType, setEventType] = useState<EventType | ''>('');
   const [time, setTime] = useState('');
   const [reason, setReason] = useState('');
+  const [hours, setHours] = useState<'' | 'excused' | 'debit'>('');
   const [touched, setTouched] = useState(false);
   const { busy, error, run, clearError } = useAction();
 
@@ -78,9 +79,18 @@ export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: Adjustm
       ? `Explique o motivo com pelo menos ${MIN_REASON} caracteres.`
       : null;
 
+  const asksHours = !!direct && kind === 'justification';
+  const hoursError = asksHours && !hours ? 'Escolha o que fazer com as horas.' : null;
+
   const build = (): NewAdjustment | null => {
     const text = reason.trim();
-    if (kind === 'justification') return { kind, workDate: day.date, reason: text };
+    if (kind === 'justification')
+      return {
+        kind,
+        workDate: day.date,
+        reason: text,
+        ...(asksHours ? { excused: hours === 'excused' } : {}),
+      };
     if (kind === 'removal') return chosen ? { kind, timeEntryId: chosen.id, reason: text } : null;
     if (kind === 'correction')
       return entry ? { kind, timeEntryId: entry.id, requestedTime: time, reason: text } : null;
@@ -93,7 +103,7 @@ export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: Adjustm
     event.preventDefault();
     setTouched(true);
     const input = build();
-    if (!input || reasonError || (needsTime && timeError)) return;
+    if (!input || reasonError || hoursError || (needsTime && timeError)) return;
     onBusyChange(true);
     const result = await run(() => (direct ?? window.meuPonto.adjustments.create)(input));
     onBusyChange(false);
@@ -101,6 +111,7 @@ export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: Adjustm
     setEntryId('');
     setTime('');
     setReason('');
+    setHours('');
     setTouched(false);
     await onCreated();
   };
@@ -199,6 +210,22 @@ export function AdjustmentForm({ day, direct, onBusyChange, onCreated }: Adjustm
             {(props) => <TimeInput {...props} value={time} onChange={setTime} />}
           </Field>
         </div>
+      )}
+
+      {asksHours && (
+        <Field label="Horas que faltam neste dia" error={touched ? hoursError : null}>
+          {(props) => (
+            <Select
+              {...props}
+              value={hours}
+              onChange={(event) => setHours(event.target.value as typeof hours)}
+            >
+              <option value="">Escolha</option>
+              <option value="excused">Abonar: não saem do banco</option>
+              <option value="debit">Descontar do banco</option>
+            </Select>
+          )}
+        </Field>
       )}
 
       <Field label="Motivo" error={touched ? reasonError : null}>

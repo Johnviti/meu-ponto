@@ -22,10 +22,18 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatInstant, timeOf, weekdayShort } from '@/lib/dates';
 import { entryTime } from '@/lib/day';
 import { firstAndLast } from '@/lib/format';
-import { ADJUSTMENT_KIND_LABELS, ADJUSTMENT_STATUS_LABELS } from '@/lib/labels';
+import { ADJUSTMENT_KIND_LABELS, adjustmentStatusLabel } from '@/lib/labels';
 import { PersonCell } from './parts';
 
-type Decision = 'approved' | 'rejected';
+/** excused e debit são as duas formas de aprovar uma justificativa. */
+type Decision = 'approved' | 'excused' | 'debit' | 'rejected';
+
+const DECISIONS: Record<Decision, { title: string; confirm: string; done: string }> = {
+  approved: { title: 'Aprovar solicitação', confirm: 'Aprovar', done: 'aprovada' },
+  excused: { title: 'Abonar as horas', confirm: 'Abonar', done: 'abonada' },
+  debit: { title: 'Aceitar e descontar', confirm: 'Aceitar e descontar', done: 'aceita com desconto' },
+  rejected: { title: 'Recusar solicitação', confirm: 'Recusar', done: 'recusada' },
+};
 
 const LISTS: [AdjustmentList, string][] = [
   ['pending', 'Pendentes'],
@@ -114,7 +122,7 @@ function Request(props: { item: ManagedAdjustment; onDecide: (decision: Decision
   const { item, onDecide } = props;
   const { request, person } = item;
   const timezone = useTimezone();
-  const state = ADJUSTMENT_STATUS_LABELS[request.status];
+  const state = adjustmentStatusLabel(request);
   const date = dayOf(item);
   return (
     <Card className="flex h-full flex-col gap-4">
@@ -146,12 +154,30 @@ function Request(props: { item: ManagedAdjustment; onDecide: (decision: Decision
             >
               <X className="size-4" aria-hidden /> Recusar
             </Button>
-            <Button
-              aria-label={`Aprovar solicitação de ${person.name}`}
-              onClick={() => onDecide('approved')}
-            >
-              <Check className="size-4" aria-hidden /> Aprovar
-            </Button>
+            {request.kind === 'justification' ? (
+              <>
+                <Button
+                  variant="outline"
+                  aria-label={`Aceitar e descontar a justificativa de ${person.name}`}
+                  onClick={() => onDecide('debit')}
+                >
+                  Aceitar e descontar
+                </Button>
+                <Button
+                  aria-label={`Abonar as horas de ${person.name}`}
+                  onClick={() => onDecide('excused')}
+                >
+                  <Check className="size-4" aria-hidden /> Abonar horas
+                </Button>
+              </>
+            ) : (
+              <Button
+                aria-label={`Aprovar solicitação de ${person.name}`}
+                onClick={() => onDecide('approved')}
+              >
+                <Check className="size-4" aria-hidden /> Aprovar
+              </Button>
+            )}
           </>
         )}
         {request.status !== 'pending' && (
@@ -177,7 +203,7 @@ function Change({ item: { request, target } }: { item: ManagedAdjustment }) {
   if (request.kind === 'justification' || !eventType)
     return (
       <p className="mt-1 text-sm font-semibold text-navy">
-        Registra o motivo no cartão, sem mudar horários nem saldo
+        Não muda horários. Você decide se as horas saem do banco
       </p>
     );
   const wanted = request.requestedLocalDatetime && timeOf(request.requestedLocalDatetime);
@@ -239,18 +265,24 @@ function DecisionDialog(props: {
       window.meuPonto.management.decide({
         scope,
         id: item.request.id,
-        answer: { decision, note: note.trim() },
+        answer: {
+          decision: rejecting ? 'rejected' : 'approved',
+          note: note.trim(),
+          ...(decision === 'excused' || decision === 'debit'
+            ? { excused: decision === 'excused' }
+            : {}),
+        },
       }),
     );
     if (!result.ok) return;
-    toast.success(`Solicitação de ${name} ${rejecting ? 'recusada' : 'aprovada'}.`);
+    toast.success(`Solicitação de ${name} ${DECISIONS[decision].done}.`);
     onDone();
   };
 
   return (
     <ConfirmDialog
-      title={rejecting ? 'Recusar solicitação' : 'Aprovar solicitação'}
-      confirmLabel={rejecting ? 'Recusar' : 'Aprovar'}
+      title={DECISIONS[decision].title}
+      confirmLabel={DECISIONS[decision].confirm}
       busy={busy}
       error={error}
       onConfirm={() => void confirm()}
@@ -263,7 +295,21 @@ function DecisionDialog(props: {
         <p className="text-xs font-semibold text-lilac-ink">
           {ADJUSTMENT_KIND_LABELS[item.request.kind]}
         </p>
-        {rejecting ? <p className="text-[13px]">Nada muda no cartão.</p> : <Change item={item} />}
+        {rejecting ? (
+          <p className="text-[13px]">
+            {item.request.kind === 'justification'
+              ? 'O dia fica sem justificativa e o desconto continua.'
+              : 'Nada muda no cartão.'}
+          </p>
+        ) : decision === 'excused' ? (
+          <p className="text-[13px]">As horas que faltam neste dia não saem do banco.</p>
+        ) : decision === 'debit' ? (
+          <p className="text-[13px]">
+            O motivo fica no cartão, e as horas que faltam saem do banco.
+          </p>
+        ) : (
+          <Change item={item} />
+        )}
       </div>
       <Field
         label={rejecting ? 'Motivo da recusa' : 'Resposta (opcional)'}

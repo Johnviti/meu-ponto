@@ -49,6 +49,7 @@ export class JourneyService {
       trackingStartDate: ctx.config.user.trackingStartDate,
       schedules: ctx.config.schedules,
       exceptions: ctx.config.exceptions,
+      allowances: ctx.config.allowances,
       entries: ctx.recent.filter((e) => e.workDate === workDate),
       adjustments: this.store.adjustments(ctx.userId),
     });
@@ -119,7 +120,9 @@ const toTime = (minutes: number): string => {
 function expectedTimes(day: DaySummary, config: RemoteConfig): Dashboard['expected'] {
   const schedule = scheduleFor(day.date, config.schedules);
   // Dia sem jornada (folga, feriado) ou anterior à implantação.
-  if (!schedule || day.scheduleCode === null)
+  const offByBank =
+    day.entries.length === 0 && day.allowances.some((a) => a.kind === 'compensation');
+  if (!schedule || day.scheduleCode === null || offByBank)
     return { start: null, breakStart: null, breakEnd: null, end: null };
 
   const actual = (type: EventType) => {

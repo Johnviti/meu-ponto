@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { formatDate, weekdayShort } from '@/lib/dates';
 import {
+  absenceNote,
   effectiveByType,
   entryTime,
   inconsistencyOf,
@@ -13,7 +14,7 @@ import {
   voidedEntries,
 } from '@/lib/day';
 import { formatShort } from '@/lib/format';
-import { exceptionLabel, STORAGE_LABELS } from '@/lib/labels';
+import { calendarNote, STORAGE_LABELS } from '@/lib/labels';
 import { dayAction } from './filters';
 
 const PUNCHES = [
@@ -125,15 +126,18 @@ export function DayRow({ day, syncStatus, onOpen }: DayRowProps) {
 }
 
 function DayNote({ day }: { day: DaySummary }) {
-  if (day.exception)
+  const calendar = calendarNote(day);
+  if (calendar)
     return (
       <p
         className={cn(
           'text-xs font-semibold',
-          day.exception.kind === 'leave' ? 'text-leave-ink' : 'text-holiday-ink',
+          day.exception?.kind === 'holiday' || day.exception?.kind === 'day_off'
+            ? 'text-holiday-ink'
+            : 'text-leave-ink',
         )}
       >
-        {exceptionLabel(day.exception)}
+        {calendar}
       </p>
     );
   if (day.status === 'off') return <p className="text-xs text-muted">Folga</p>;
@@ -141,7 +145,16 @@ function DayNote({ day }: { day: DaySummary }) {
   if (day.status === 'inconsistent')
     return <p className="text-xs font-semibold text-danger-ink">{inconsistencyOf(day)}</p>;
   if (day.status === 'absent')
-    return <p className="text-xs font-semibold text-danger-ink">Ausência</p>;
+    return (
+      <p
+        className={cn(
+          'text-xs font-semibold',
+          day.debitMinutes < 0 ? 'text-danger-ink' : 'text-leave-ink',
+        )}
+      >
+        {absenceNote(day)}
+      </p>
+    );
   return null;
 }
 

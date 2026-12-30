@@ -1,5 +1,6 @@
 import type {
   AdjustmentRequest,
+  Allowance,
   Company,
   DayException,
   EventType,
@@ -65,6 +66,7 @@ export interface AdjustmentRow extends SyncedRow {
   reviewed_by: string | null;
   reviewed_at: string | null;
   review_note: string | null;
+  excused: boolean | null;
   created_at: string;
 }
 
@@ -125,6 +127,7 @@ export const toAdjustment = (r: AdjustmentRow): AdjustmentRequest => ({
   reviewedBy: r.reviewed_by,
   reviewedAt: r.reviewed_at,
   reviewNote: r.review_note,
+  excused: r.excused,
   createdAt: r.created_at,
 });
 
@@ -265,7 +268,15 @@ export async function loadRemoteConfig(q: Queryable, userId: string): Promise<Re
   // Na mesma data, a exceção do usuário vence a geral (nulls last).
   const exceptions = await q.query<DayException>(
     `select distinct on (date) id, date, kind, label from day_exceptions
-     where user_id is null or user_id = $1 order by date, user_id nulls last`,
+     where (user_id is null or user_id = $1) and kind in ('holiday', 'leave', 'day_off')
+     order by date, user_id nulls last`,
+    [userId],
+  );
+  // Separados: um abono de horas não pode esconder o feriado geral do mesmo dia.
+  const allowances = await q.query<Allowance>(
+    `select id, date, kind, label, minutes from day_exceptions
+     where (user_id is null or user_id = $1) and kind in ('partial', 'compensation')
+     order by date, user_id nulls last`,
     [userId],
   );
   const roles = await loadRoles(q, userId);
@@ -274,6 +285,7 @@ export async function loadRemoteConfig(q: Queryable, userId: string): Promise<Re
     user: toUserProfile(user!),
     schedules,
     exceptions,
+    allowances,
     roles,
     tracksTime: user!.tracks_time,
   };

@@ -52,6 +52,7 @@ export class AdjustmentService {
       reviewedBy: null,
       reviewedAt: null,
       reviewNote: null,
+      excused: null,
       createdAt: now,
     });
     this.store.record({ kind: 'adjustment_request', payload }, now);

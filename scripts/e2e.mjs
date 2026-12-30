@@ -399,8 +399,8 @@ try {
   await shot('real-equipe');
   await page.getByRole('link', { name: /^Solicitações/ }).click();
   const card = page.getByRole('listitem').filter({ hasText: reason });
-  await card.getByRole('button', { name: /^Aprovar/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Aprovar' }).click();
+  await card.getByRole('button', { name: /^Abonar/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Abonar' }).click();
   await card.waitFor({ state: 'detached' });
   await shot('real-solicitacoes');
   await page.getByRole('link', { name: 'Cartões', exact: true }).click();

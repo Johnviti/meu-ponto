@@ -24,7 +24,7 @@ import type { Dashboard } from '@/lib/api';
 import { timeOf } from '@/lib/dates';
 import { effectiveByType, EXPECTED_KEYS, lastPunchTime, liveWorkedMinutes } from '@/lib/day';
 import { formatHours } from '@/lib/format';
-import { exceptionLabel, punchConfirmation, type Tone } from '@/lib/labels';
+import { calendarNote, punchConfirmation, type Tone } from '@/lib/labels';
 
 const STATE_TONES: Record<JourneyState, Tone> = {
   not_started: 'neutral',
@@ -92,9 +92,9 @@ export function PunchCard({ dashboard }: { dashboard: Dashboard }) {
           <Clock timezone={timezone} />
           {dashboard.actions.length > 0 && <Next dashboard={dashboard} />}
         </div>
-        {today.exception && (
+        {calendarNote(today) && (
           <p className="mt-1 text-[13px] font-semibold text-holiday-ink">
-            {exceptionLabel(today.exception)}
+            {calendarNote(today)}
           </p>
         )}
         <Progress dashboard={dashboard} />

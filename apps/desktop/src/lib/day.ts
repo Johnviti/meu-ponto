@@ -91,6 +91,13 @@ export function entryTime(entry: TimeEntry): string {
   return days > 0 ? `${timeOf(entry.localDatetime)} (+${days})` : timeOf(entry.localDatetime);
 }
 
+/** Falta que não tira nada do banco não precisa chamar atenção. */
+export const isExcusedAbsence = (day: DaySummary): boolean =>
+  day.status === 'absent' && day.debitMinutes === 0;
+
+export const absenceNote = (day: DaySummary): string =>
+  isExcusedAbsence(day) ? 'Ausência abonada' : 'Ausência';
+
 /** Minutos de hora extra do dia; créditos de intervalo ficam em "Intervalo irregular". */
 export const overtimeOf = (day: DaySummary): number =>
   day.occurrences.reduce((sum, o) => sum + (o.kind === 'overtime' ? o.minutes : 0), 0);

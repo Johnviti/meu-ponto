@@ -398,6 +398,7 @@ async function demoRequest(
     reviewedBy: null,
     reviewedAt: null,
     reviewNote: null,
+    excused: null,
     createdAt: localToUtc(`${addDays(workDate, 1)}T08:30:00`, TIMEZONE).occurredAtUtc,
   };
 }

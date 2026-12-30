@@ -240,7 +240,7 @@ export interface MeuPontoApi {
     decide(input: {
       scope: ManagementScope;
       id: string;
-      answer: { decision: 'approved' | 'rejected'; note?: string };
+      answer: { decision: 'approved' | 'rejected'; note?: string; excused?: boolean };
     }): Promise<Result<null>>;
     /** Daqui para baixo, só RH. */
     suspicious(input: { reference: string }): Promise<Result<SuspiciousEntries>>;

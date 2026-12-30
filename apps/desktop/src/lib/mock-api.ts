@@ -114,6 +114,7 @@ function requestFor(
     reviewedBy: null,
     reviewedAt: null,
     reviewNote: null,
+    excused: null,
     createdAt: new Date().toISOString(),
     ...extra,
   };
@@ -126,6 +127,7 @@ function buildConfig(today: string, roles: Role[]): RemoteConfig {
   return {
     roles,
     tracksTime: true,
+    allowances: [],
     company: {
       name: 'Aurora Serviços Digitais Ltda (fictícia)',
       document: '00.000.000/0001-00',

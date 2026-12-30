@@ -3,6 +3,7 @@ import { weekday, type DaySummary, type MonthlyReport } from '@meuponto/shared';
 import { Card, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDayMonth, weekdayShort } from '@/lib/dates';
+import { isExcusedAbsence } from '@/lib/day';
 import { LegendItem } from './legend';
 
 type Kind = 'done' | 'attention' | 'today' | 'off' | 'future';
@@ -18,12 +19,14 @@ const NAMES: Record<Kind, string> = {
   done: 'completo',
   attention: 'precisa de atenção',
   today: 'em andamento',
-  off: 'folga, feriado ou férias',
+  off: 'folga, feriado, férias ou abono',
   future: 'ainda por vir',
 };
 
 function kindOf(day: DaySummary): Kind {
   if (day.status === 'complete') return 'done';
+  // Folga compensada e falta abonada não pedem nada de ninguém.
+  if (isExcusedAbsence(day) || day.occurrences.some((o) => o.kind === 'compensation')) return 'off';
   if (day.status === 'inconsistent' || day.status === 'absent') return 'attention';
   if (day.status === 'in_progress') return 'today';
   if (day.status === 'future' && day.expectedMinutes > 0) return 'future';

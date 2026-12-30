@@ -4,6 +4,7 @@ import { formatCnpj, isCnpj } from '../rules/cnpj.js';
 import { diffDays } from '../rules/dates.js';
 import {
   adjustmentRequestSchema,
+  allowanceSchema,
   companySchema,
   dateSchema,
   dayExceptionSchema,
@@ -61,6 +62,11 @@ export const overviewPersonSchema = personSchema.extend({
     bankMinutes: z.number().int(),
     inconsistentDays: z.number().int(),
     absences: z.number().int(),
+    /** Horas do banco que vencem primeiro. */
+    bankDue: z
+      .object({ minutes: z.number().int(), deadline: dateSchema, lastDeadline: dateSchema })
+      .nullable()
+      .default(null),
   }),
   pendingAdjustments: z.number().int(),
   /** Quem está sem internet só aparece depois de sincronizar. */
@@ -140,6 +146,8 @@ export const decisionRequestSchema = z
   .object({
     decision: z.enum(['approved', 'rejected']),
     note: z.string().trim().max(500).default(''),
+    /** Em justificativa aprovada: abonar as horas ou descontar do banco. */
+    excused: z.boolean().optional(),
   })
   .refine((v) => v.decision === 'approved' || v.note.length >= 5, {
     message: 'Explique o motivo da recusa com pelo menos 5 caracteres.',
@@ -254,8 +262,10 @@ export const absenceDaysSchema = z.object({
   to: dateSchema,
 });
 export const absenceSchema = absenceDaysSchema.extend({
-  kind: dayExceptionSchema.shape.kind,
+  kind: z.enum([...dayExceptionSchema.shape.kind.options, ...allowanceSchema.shape.kind.options]),
   label: z.string(),
+  /** Horas abonadas, só em partial. */
+  minutes: z.number().int().min(1).max(1440).nullable().default(null),
 });
 export const newAbsenceSchema = absenceSchema
   .extend({ label: z.string().trim().min(2).max(60) })
@@ -267,9 +277,20 @@ export const newAbsenceSchema = absenceSchema
     message: 'Intervalo maior que um ano. Confira as datas.',
     path: ['to'],
   })
-  .refine((a) => a.kind === 'day_off' || (a.kind === 'holiday') === (a.userId === null), {
-    message: 'Feriado vale para todos; férias e afastamentos, para uma pessoa.',
-    path: ['userId'],
+  .refine(
+    (a) =>
+      a.kind === 'day_off' ||
+      a.kind === 'compensation' ||
+      (a.kind === 'holiday') === (a.userId === null),
+    { message: 'Feriado vale para todos; férias e afastamentos, para uma pessoa.', path: ['userId'] },
+  )
+  .refine((a) => (a.kind === 'partial') === (a.minutes !== null), {
+    message: 'Informe quantas horas serão abonadas.',
+    path: ['minutes'],
+  })
+  .refine((a) => a.kind !== 'partial' || a.from === a.to, {
+    message: 'O abono de horas é lançado um dia por vez.',
+    path: ['to'],
   });
 
 export const yearSchema = z.coerce.number().int().min(2000).max(2100);

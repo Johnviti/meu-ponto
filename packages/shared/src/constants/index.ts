@@ -23,5 +23,13 @@ export const SYNC_BATCH_SIZE = 50;
 /** Uma jornada aberta há mais que isto deixa de receber marcações (virou esquecimento). */
 export const MAX_OPEN_JOURNEY_HOURS = 16;
 
+/**
+ * Prazo para compensar as horas do banco: 6 meses no acordo individual (CLT, art. 59, § 5º). Acordo
+ * coletivo pode ampliar para um ano.
+ */
+export const BANK_DEADLINE_DAYS = 180;
+/** Antecedência do aviso ao gestor e ao RH. */
+export const BANK_WARNING_DAYS = 60;
+
 export const SIGNATURE_STATEMENT =
   'Estou em pleno acordo com o que demonstram as marcações acima, sendo que representam o ocorrido neste período.';

@@ -5,9 +5,9 @@ import { Card } from '@/components/ui/card';
 import type { Dashboard } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatDate, weekdayShort } from '@/lib/dates';
-import { inconsistencyOf, liveWorkedMinutes } from '@/lib/day';
+import { absenceNote, inconsistencyOf, liveWorkedMinutes } from '@/lib/day';
 import { formatHours } from '@/lib/format';
-import { exceptionLabel } from '@/lib/labels';
+import { calendarNote } from '@/lib/labels';
 import { useNow } from '@/hooks/use-now';
 import { LegendItem, Swatch } from './legend';
 
@@ -203,9 +203,10 @@ function Column({ bar, top, reference, side, weekday }: ColumnProps) {
 }
 
 function noteOf(day: DaySummary): string | null {
-  if (day.exception) return exceptionLabel(day.exception);
+  const calendar = calendarNote(day);
+  if (calendar) return calendar;
   if (day.status === 'off') return 'Folga';
-  if (day.status === 'absent') return 'Ausência';
+  if (day.status === 'absent') return absenceNote(day);
   if (day.status === 'in_progress') return 'Em andamento';
   if (day.status === 'inconsistent') return inconsistencyOf(day);
   return null;

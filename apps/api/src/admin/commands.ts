@@ -90,7 +90,8 @@ Jornada, feriados e férias
 
 Ajustes e cartões
   adjustments:list     [--status pending|approved|rejected|all]
-  adjustments:approve  <id> --by "Nome" [--note "..."] [--yes]   mostra os dados e pede confirmação
+  adjustments:approve  <id> --by "Nome" [--note "..."] [--abonar] [--yes]   mostra os dados e pede confirmação
+                       --abonar: numa justificativa, as horas não saem do banco
   adjustments:reject   <id> --by "Nome" [--note "..."]
   entries:void         <id> --by "Nome" --reason "..." [--yes]   anula uma marcação indevida
   report:status        <AAAA-MM>   quem assinou, quem falta, divergências e suspeitas
@@ -153,7 +154,7 @@ interface Command {
   run: (context: Context, args: string[]) => Promise<void>;
 }
 
-const BOOLEAN_OPTIONS = new Set(['yes', 'noClock']);
+const BOOLEAN_OPTIONS = new Set(['yes', 'noClock', 'abonar']);
 
 /** Opções validadas antes de abrir qualquer transação; chaves em camelCase viram --kebab-case. */
 function command<O extends z.ZodRawShape, P extends z.ZodRawShape>(
@@ -212,8 +213,13 @@ const access = (tracksTime: boolean, roles: (keyof typeof ROLES)[]) =>
 const review = (decision: 'approved' | 'rejected') =>
   command(
     { id: uuidSchema },
-    { by: text, note: text.optional(), yes: z.boolean().default(false) },
-    async ({ db, config, out, confirm }, { id, by, note, yes }) => {
+    {
+      by: text,
+      note: text.optional(),
+      yes: z.boolean().default(false),
+      abonar: z.boolean().default(false),
+    },
+    async ({ db, config, out, confirm }, { id, by, note, yes, abonar }) => {
       const [request] = await findAdjustments(db, { id });
       if (!request) throw new SetupError('Solicitação não encontrada.');
       describeAdjustment(request).forEach(out.line);
@@ -226,7 +232,7 @@ const review = (decision: 'approved' | 'rejected') =>
         db,
         id,
         decision,
-        { by, note: note ?? null },
+        { by, note: note ?? null, excused: abonar },
         config.now(),
       );
       out.line(decision === 'approved' ? 'Solicitação aprovada.' : 'Solicitação recusada.');

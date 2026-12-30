@@ -58,6 +58,11 @@ export const adjustmentRequestSchema = z
     reviewedBy: z.string().nullable(),
     reviewedAt: utcSchema.nullable(),
     reviewNote: z.string().nullable(),
+    /**
+     * Só em justificativa aprovada. true: abonada, o débito do dia não vai para o banco; false: aceita,
+     * com desconto. null: não se aplica, ou foi decidida antes de existir a escolha (desconta).
+     */
+    excused: z.boolean().nullable().default(null),
     createdAt: utcSchema,
   })
   .superRefine((v, ctx) => {
@@ -81,7 +86,13 @@ export const newAdjustmentSchema = z.discriminatedUnion('kind', [
     kind: z.literal('inclusion'), workDate: dateSchema, eventType: eventTypeSchema, requestedTime: timeSchema, reason: adjustmentReason,
   }),
   z.object({ kind: z.literal('removal'), timeEntryId: uuidSchema, reason: adjustmentReason }),
-  z.object({ kind: z.literal('justification'), workDate: dateSchema, reason: adjustmentReason }),
+  z.object({
+    kind: z.literal('justification'),
+    workDate: dateSchema,
+    reason: adjustmentReason,
+    /** Só vale no ajuste direto do RH; no pedido do colaborador quem decide é o gestor ou o RH. */
+    excused: z.boolean().optional(),
+  }),
 ]);
 
 export const reportSignatureSchema = z.object({
@@ -126,6 +137,20 @@ export const dayExceptionSchema = z.object({
   label: z.string(),
 });
 
+/**
+ * Lançamentos que mexem no banco sem tirar a jornada do dia. partial: abona até `minutes` do débito
+ * (atestado de algumas horas). compensation: folga paga com o banco, então o dia continua debitando.
+ * Ficam fora de exceptions para as versões antigas do aplicativo continuarem sincronizando.
+ */
+export const allowanceSchema = z.object({
+  id: uuidSchema,
+  date: dateSchema,
+  kind: z.enum(['partial', 'compensation']),
+  label: z.string(),
+  /** Só em partial. */
+  minutes: z.number().int().nullable(),
+});
+
 export const companySchema = z.object({
   name: z.string(),
   document: z.string(),
@@ -156,6 +181,7 @@ export const remoteConfigSchema = z.object({
   user: userProfileSchema,
   schedules: z.array(workScheduleSchema),
   exceptions: z.array(dayExceptionSchema),
+  allowances: z.array(allowanceSchema).default([]),
   /** Ausente em configurações guardadas antes de os papéis existirem. */
   roles: z.array(roleSchema).default([]),
   /** false: conta só de gestão, que não marca ponto nem assina cartão. */

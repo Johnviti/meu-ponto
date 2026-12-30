@@ -1,10 +1,10 @@
 import { MAX_OPEN_JOURNEY_HOURS } from '../constants/index.js';
-import type { AdjustmentRequest, DayException, EventType, TimeEntry, WorkSchedule } from '../types/index.js';
+import type { AdjustmentRequest, Allowance, DayException, EventType, TimeEntry, WorkSchedule } from '../types/index.js';
 import { minutesFromWorkDate, timeToMinutes, weekday } from './dates.js';
 import { effectiveEntries, journeyState, type JourneyState } from './journey.js';
 
 export type OccurrenceKind =
-  | 'overtime' | 'late_entry' | 'early_leave' | 'irregular_break' | 'absence' | 'missing_punch' | 'missing_break';
+  | 'overtime' | 'late_entry' | 'early_leave' | 'irregular_break' | 'absence' | 'compensation' | 'missing_punch' | 'missing_break';
 
 export const OCCURRENCE_LABELS: Record<OccurrenceKind, string> = {
   overtime: 'Hora extra',
@@ -12,6 +12,7 @@ export const OCCURRENCE_LABELS: Record<OccurrenceKind, string> = {
   early_leave: 'Saída antecipada',
   irregular_break: 'Intervalo irregular',
   absence: 'Ausência',
+  compensation: 'Folga compensada',
   missing_punch: 'Marcação inconsistente',
   missing_break: 'Intervalo não registrado',
 };
@@ -20,6 +21,8 @@ export interface Occurrence {
   kind: OccurrenceKind;
   /** Efeito no banco de horas: positivo credita, negativo debita, 0 é só aviso. */
   minutes: number;
+  /** Quanto do débito foi abonado e por isso ficou fora de minutes. */
+  excusedMinutes?: number;
 }
 
 export interface DaySummary {
@@ -29,6 +32,8 @@ export interface DaySummary {
   journeyState: JourneyState;
   scheduleCode: string | null;
   exception: DayException | null;
+  /** Abono de horas e folga compensada lançados para o dia. */
+  allowances: Allowance[];
   expectedMinutes: number;
   workedMinutes: number;
   breakMinutes: number;
@@ -53,6 +58,7 @@ export interface DayInput {
   trackingStartDate: string;
   schedules: readonly WorkSchedule[];
   exceptions: readonly DayException[];
+  allowances?: readonly Allowance[];
   /** Marcações com workDate === date. */
   entries: readonly TimeEntry[];
   adjustments: readonly AdjustmentRequest[];
@@ -78,8 +84,11 @@ export function summarizeDay(input: DayInput): DaySummary {
   const isWorkDay = !!schedule && !exception && schedule.workDays.includes(weekday(date));
   const expectedMinutes = isWorkDay ? scheduleDailyMinutes(schedule) : 0;
 
+  const allowances = (input.allowances ?? []).filter((a) => a.date === date);
+
   const summary: DaySummary = {
     date, status: 'off', journeyState: journeyState(entries), scheduleCode: isWorkDay ? schedule.code : null, exception,
+    allowances,
     expectedMinutes, workedMinutes: 0, breakMinutes: 0, balanceMinutes: 0, creditMinutes: 0, debitMinutes: 0,
     occurrences: [], entries, effectiveEntryIds: effective.map((e) => e.id),
     adjustments: input.adjustments.filter((a) => a.workDate === date).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
@@ -120,7 +129,8 @@ export function summarizeDay(input: DayInput): DaySummary {
     if (effective.length > 0)
       return { ...summary, status: 'inconsistent', occurrences: [{ kind: 'missing_punch', minutes: 0 }] };
     if (expectedMinutes === 0) return summary;
-    return finish({ ...summary, status: 'absent' }, [{ kind: 'absence', minutes: -expectedMinutes }]);
+    const kind = allowances.some((a) => a.kind === 'compensation') ? 'compensation' : 'absence';
+    return finish({ ...summary, status: 'absent' }, [{ kind, minutes: -expectedMinutes }]);
   }
 
   summary.status = 'complete';
@@ -153,8 +163,23 @@ export function summarizeDay(input: DayInput): DaySummary {
 }
 
 function finish(summary: DaySummary, occurrences: Occurrence[]): DaySummary {
-  const list = occurrences.filter((o) => o.minutes !== 0 || o.kind === 'missing_break' || o.kind === 'missing_punch');
+  const list = excuse(summary, occurrences).filter(
+    (o) => o.minutes !== 0 || !!o.excusedMinutes || o.kind === 'missing_break' || o.kind === 'missing_punch',
+  );
   const creditMinutes = list.reduce((a, o) => a + Math.max(0, o.minutes), 0);
   const debitMinutes = list.reduce((a, o) => a + Math.min(0, o.minutes), 0);
   return { ...summary, occurrences: list, creditMinutes, debitMinutes, balanceMinutes: creditMinutes + debitMinutes };
+}
+
+/** Uma justificativa abonada cobre o débito inteiro; o abono de horas, até o total lançado. */
+function excuse(summary: DaySummary, occurrences: Occurrence[]): Occurrence[] {
+  let left = summary.adjustments.some((a) => a.status === 'approved' && a.excused === true)
+    ? Number.POSITIVE_INFINITY
+    : summary.allowances.reduce((total, a) => total + (a.kind === 'partial' ? (a.minutes ?? 0) : 0), 0);
+  return occurrences.map((o) => {
+    const excused = Math.min(left, Math.max(0, -o.minutes));
+    if (!excused) return o;
+    left -= excused;
+    return { ...o, minutes: o.minutes + excused, excusedMinutes: excused };
+  });
 }

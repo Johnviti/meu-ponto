@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { newAbsenceSchema, type NewAbsence } from '@meuponto/shared';
+import { newAbsenceSchema, timeSchema, timeToMinutes, type NewAbsence } from '@meuponto/shared';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, Input, Select, TimeInput } from '@/components/ui/field';
 import { useAction } from '@/hooks/use-action';
 import { useQuery } from '@/hooks/use-query';
 import { DateInput } from './people/fields';
@@ -14,7 +14,13 @@ import { PastDaysWarning } from './past-days-warning';
 const KINDS = {
   vacation: { name: 'Férias', kind: 'leave', label: 'Férias' },
   sick: { name: 'Atestado médico', kind: 'leave', label: 'Atestado médico' },
-  dayOff: { name: 'Folga', kind: 'day_off', label: 'Folga' },
+  dayOff: { name: 'Folga abonada (não desconta)', kind: 'day_off', label: 'Folga' },
+  compensation: {
+    name: 'Folga compensada (desconta do banco)',
+    kind: 'compensation',
+    label: 'Folga compensada',
+  },
+  partial: { name: 'Abono de horas (parte do dia)', kind: 'partial', label: '' },
   other: { name: 'Outro afastamento', kind: 'leave', label: '' },
   holiday: { name: 'Feriado', kind: 'holiday', label: '' },
 } as const satisfies Record<string, Pick<NewAbsence, 'kind' | 'label'> & { name: string }>;
@@ -36,10 +42,13 @@ export function AbsenceDialog(props: {
   const [text, setText] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [hours, setHours] = useState('');
   const [errors, setErrors] = useState<Errors>({});
 
   const { kind, label } = KINDS[choice];
   const holiday = kind === 'holiday';
+  const partial = kind === 'partial';
+  const forEveryone = kind === 'day_off' || kind === 'compensation';
   const people = (staff.data?.people ?? []).filter((p) => p.tracksTime && p.status === 'active');
   const others = people.filter((p) => !p.self);
   const start = toIsoDate(from);
@@ -54,6 +63,7 @@ export function AbsenceDialog(props: {
       to: holiday || !to ? start : toIsoDate(to),
       kind,
       label: label || text,
+      minutes: partial && timeSchema.safeParse(hours).success ? timeToMinutes(hours) : null,
     });
     const found: Errors = {};
     if (!parsed.success)
@@ -97,7 +107,9 @@ export function AbsenceDialog(props: {
                 const next = event.target.value as Choice;
                 setChoice(next);
                 setErrors({});
-                if (KINDS[next].kind !== 'day_off' && who === EVERYONE) setWho('');
+                const { kind: nextKind } = KINDS[next];
+                if (nextKind !== 'day_off' && nextKind !== 'compensation' && who === EVERYONE)
+                  setWho('');
               }}
             >
               {Object.entries(KINDS).map(([key, { name }]) => (
@@ -126,7 +138,7 @@ export function AbsenceDialog(props: {
                 onChange={(event) => setWho(event.target.value)}
               >
                 <option value="">{staff.data ? 'Escolha a pessoa' : 'Carregando...'}</option>
-                {kind === 'day_off' && <option value={EVERYONE}>Todas as pessoas</option>}
+                {forEveryone && <option value={EVERYONE}>Todas as pessoas</option>}
                 {others.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -147,7 +159,13 @@ export function AbsenceDialog(props: {
                 {...field}
                 maxLength={60}
                 autoComplete="off"
-                placeholder={holiday ? 'Padroeira da cidade' : 'Licença, casamento, luto'}
+                placeholder={
+                  holiday
+                    ? 'Padroeira da cidade'
+                    : partial
+                      ? 'Atestado médico'
+                      : 'Licença, casamento, luto'
+                }
                 value={text}
                 disabled={busy}
                 onChange={(event) => setText(event.target.value)}
@@ -155,11 +173,20 @@ export function AbsenceDialog(props: {
             )}
           </Field>
         )}
+        {partial && (
+          <Field
+            label="Horas abonadas"
+            hint="Quanto do dia não deve ser descontado. Por exemplo, 04:00."
+            error={errors['minutes'] ?? null}
+          >
+            {(field) => <TimeInput {...field} value={hours} onChange={setHours} />}
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-4">
-          <Field label={holiday ? 'Data' : 'Primeiro dia'} error={errors['from'] ?? null}>
+          <Field label={holiday || partial ? 'Data' : 'Primeiro dia'} error={errors['from'] ?? null}>
             {(field) => <DateInput {...field} value={from} disabled={busy} onChange={setFrom} />}
           </Field>
-          {!holiday && (
+          {!holiday && !partial && (
             <Field label="Último dia" hint="Em branco, é um dia só." error={errors['to'] ?? null}>
               {(field) => <DateInput {...field} value={to} disabled={busy} onChange={setTo} />}
             </Field>
@@ -180,6 +207,7 @@ const DATE = 'Informe uma data válida, como 05/01/2026.';
 const MESSAGES: Record<string, string> = {
   userId: 'Escolha a pessoa.',
   label: 'Escreva de 2 a 60 caracteres.',
+  minutes: 'Informe as horas abonadas, como 04:00.',
   from: DATE,
   to: DATE,
 };

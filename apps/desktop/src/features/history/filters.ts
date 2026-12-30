@@ -11,8 +11,15 @@ export const HISTORY_TABS: [HistoryTab, string][] = [
   ['unsynced', 'Pendentes de envio'],
 ];
 
-/** Mesma regra dos totais do cartão: vale qualquer solicitação que não tenha sido recusada. */
-const isJustified = (day: DaySummary) => day.adjustments.some((a) => a.status !== 'rejected');
+/** Mesma regra dos totais do cartão: só conta o que foi aprovado. */
+const isJustified = (day: DaySummary) => day.adjustments.some((a) => a.status === 'approved');
+
+/** Pedido em análise já foi a resposta da pessoa; folga compensada não pede explicação. */
+const asksForReason = (day: DaySummary) =>
+  !day.adjustments.some((a) => a.status !== 'rejected') &&
+  day.occurrences.some(
+    (o) => (o.minutes < 0 && o.kind !== 'compensation') || o.kind === 'missing_punch',
+  );
 
 /** Um ajuste aprovado pode não resolver o dia inteiro: ainda sobra marcação repetida ou esquecida. */
 const isUnresolved = (day: DaySummary) =>
@@ -22,8 +29,7 @@ const isUnresolved = (day: DaySummary) =>
   );
 
 export const needsJustification = (day: DaySummary): boolean =>
-  isUnresolved(day) ||
-  (!isJustified(day) && day.occurrences.some((o) => o.minutes < 0 || o.kind === 'missing_punch'));
+  isUnresolved(day) || asksForReason(day);
 
 export function inTab(
   day: DaySummary,
@@ -56,10 +62,11 @@ export function dayAction(day: DaySummary): {
     return { text: 'Pendente', variant: 'warning' };
   if (isUnresolved(day)) return { text: 'Corrigir', variant: 'primary' };
   if (isJustified(day)) {
-    const explained = day.adjustments.some(
+    const explained = day.adjustments.filter(
       (a) => a.kind === 'justification' && a.status === 'approved',
     );
-    return { text: explained ? 'Justificado' : 'Ajustado', variant: 'success' };
+    if (explained.some((a) => a.excused)) return { text: 'Abonado', variant: 'success' };
+    return { text: explained.length ? 'Justificado' : 'Ajustado', variant: 'success' };
   }
   if (day.adjustments.length > 0) return { text: 'Recusado', variant: 'dangerOutline' };
   if (needsJustification(day)) return { text: 'Justificar', variant: 'soft' };

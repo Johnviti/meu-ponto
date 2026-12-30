@@ -506,7 +506,7 @@ const lockCalendar = (tx: Queryable) =>
 /** Feriado, férias ou folga informados pelo RH. Dias já ocupados não são trocados em silêncio. */
 export async function registerAbsence(
   db: Database,
-  { userId, from, to, kind, label }: NewAbsence,
+  { userId, from, to, kind, label, minutes }: NewAbsence,
   actor: Actor,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -528,14 +528,15 @@ export async function registerAbsence(
       );
     for (const date of dateRange(from, to))
       await tx.query(
-        'insert into day_exceptions (id, user_id, date, kind, label) values ($1, $2, $3, $4, $5)',
-        [randomUUID(), userId, date, kind, label],
+        `insert into day_exceptions (id, user_id, date, kind, label, minutes)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [randomUUID(), userId, date, kind, label, minutes],
       );
     await audit(tx, {
       ...signedBy(actor),
       action: 'exception.add',
       userId,
-      detail: { from, to, kind, label },
+      detail: { from, to, kind, label, minutes },
     });
   });
 }
@@ -548,10 +549,10 @@ export async function removeAbsence(
   await db.transaction(async (tx) => {
     await lockCalendar(tx);
     await actor.authorize?.(tx, userId);
-    const removed = await tx.query<Omit<DayException, 'id'>>(
+    const removed = await tx.query<Omit<NewAbsence, 'userId' | 'from' | 'to'> & { date: string }>(
       `delete from day_exceptions
        where user_id is not distinct from $1::uuid and date between $2 and $3
-       returning date, kind, label`,
+       returning date, kind, label, minutes`,
       [userId, from, to],
     );
     if (!removed.length) throw new NotFoundError('Isso já não estava mais no calendário.');
@@ -589,8 +590,10 @@ export async function loadAbsences(
   q: Queryable,
   year: number,
 ): Promise<(NewAbsence & { name: string | null })[]> {
-  const days = await q.query<Omit<DayException, 'id'> & { userId: string | null; name: string }>(
-    `select e.user_id as "userId", u.name, e.date, e.kind, e.label
+  const days = await q.query<
+    Pick<NewAbsence, 'userId' | 'kind' | 'label' | 'minutes'> & { date: string; name: string }
+  >(
+    `select e.user_id as "userId", u.name, e.date, e.kind, e.label, e.minutes
      from day_exceptions e left join users u on u.id = e.user_id
      order by e.user_id nulls first, e.date`,
   );
@@ -601,6 +604,7 @@ export async function loadAbsences(
       last?.userId === day.userId &&
       last.kind === day.kind &&
       last.label === day.label &&
+      last.minutes === day.minutes &&
       diffDays(last.to, date) === 1
     )
       last.to = date;
@@ -620,6 +624,8 @@ export function leaveDays(from: string, to: string, kind: DayException['kind'], 
 
 export interface Review extends Actor {
   note: string | null;
+  /** Só tem efeito ao aprovar uma justificativa. */
+  excused?: boolean | undefined;
 }
 
 export async function reviewAdjustment(
@@ -655,14 +661,16 @@ async function settle(
 ): Promise<TimeEntry | null> {
   const entry = decision === 'approved' ? await adjustmentEntry(tx, row, now) : null;
   if (entry) await insertEntry(tx, entry);
-  await decide(tx, row.id, decision, review, now);
+  const excused =
+    row.kind === 'justification' && decision === 'approved' ? (review.excused ?? null) : null;
+  await decide(tx, row.id, decision, review, now, excused);
   await audit(tx, {
     ...signedBy(review),
     action,
     userId: row.user_id,
     deviceId: row.device_id,
     entityId: row.id,
-    detail: { note: review.note, timeEntry: entry },
+    detail: { note: review.note, timeEntry: entry, ...(excused === null ? {} : { excused }) },
   });
   return entry;
 }
@@ -718,13 +726,18 @@ export async function adjustDay(
       reviewedBy: null,
       reviewedAt: null,
       reviewNote: null,
+      excused: null,
       createdAt: now.toISOString(),
     };
     await insertAdjustment(tx, request);
     const [row] = await tx.query<AdjustmentRow>('select * from adjustment_requests where id = $1', [
       request.id,
     ]);
-    const review = { ...actor, note: 'Ajuste lançado pelo RH.' };
+    const review = {
+      ...actor,
+      note: 'Ajuste lançado pelo RH.',
+      excused: input.kind === 'justification' ? input.excused : undefined,
+    };
     await settle(tx, row!, 'approved', review, now, 'adjustment.direct');
   });
 }
@@ -745,11 +758,12 @@ const decide = (
   decision: 'approved' | 'rejected',
   review: Review,
   now: Date,
+  excused: boolean | null = null,
 ) =>
   tx.query(
     `update adjustment_requests set status = $2, reviewed_by = $3, reviewed_at = $4, review_note = $5,
-       change_seq = nextval('sync_change_seq') where id = $1`,
-    [id, decision, review.by, now.toISOString(), review.note],
+       excused = $6, change_seq = nextval('sync_change_seq') where id = $1`,
+    [id, decision, review.by, now.toISOString(), review.note, excused],
   );
 
 async function adjustmentEntry(
@@ -867,6 +881,7 @@ export async function voidEntry(
         reviewedBy: null,
         reviewedAt: null,
         reviewNote: null,
+        excused: null,
         createdAt: now.toISOString(),
       });
     await decide(tx, requestId, 'approved', { by, note: pending ? reason : null }, now);

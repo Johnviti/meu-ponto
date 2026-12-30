@@ -1,4 +1,5 @@
 import {
+  type AdjustmentRequest,
   EVENT_LABELS,
   formatMinutes,
   OCCURRENCE_LABELS,
@@ -9,7 +10,7 @@ import {
 } from '@meuponto/shared';
 import { formatDate, timeOf } from '@/lib/dates';
 import { entryTime, originalOf, voidedEntries } from '@/lib/day';
-import { exceptionLabel } from '@/lib/labels';
+import { allowanceLabel, exceptionLabel } from '@/lib/labels';
 
 export interface CardLine {
   occurrence: string;
@@ -17,8 +18,10 @@ export interface CardLine {
 }
 
 /** Débito e crédito aparecem com o efeito no banco e a causa: nenhum minuto fica sem explicação. */
-function describe({ kind, minutes }: Occurrence): CardLine {
-  const label = OCCURRENCE_LABELS[kind];
+function describe({ kind, minutes, excusedMinutes }: Occurrence): CardLine {
+  const label = excusedMinutes
+    ? `${OCCURRENCE_LABELS[kind]} (abonado ${formatMinutes(excusedMinutes)})`
+    : OCCURRENCE_LABELS[kind];
   if (minutes === 0) return { occurrence: label, amount: '' };
   return {
     occurrence: `${minutes > 0 ? 'Crédito' : 'Débito'} Banco de Horas - ${label}`,
@@ -29,6 +32,11 @@ function describe({ kind, minutes }: Occurrence): CardLine {
 /** Uma linha por ocorrência; todo dia tem ao menos uma. */
 export function linesOf(day: DaySummary): CardLine[] {
   const lines = day.occurrences.map(describe);
+  // A folga compensada sem marcações já aparece na própria linha do débito.
+  const listed = day.occurrences.some((o) => o.kind === 'compensation');
+  for (const allowance of [...day.allowances].reverse())
+    if (!(listed && allowance.kind === 'compensation'))
+      lines.unshift({ occurrence: allowanceLabel(allowance), amount: '' });
   if (day.exception) lines.unshift({ occurrence: exceptionLabel(day.exception), amount: '' });
   if (lines.length > 0) return lines;
   const note: Partial<Record<DaySummary['status'], string>> = {
@@ -46,10 +54,17 @@ export const marksOf = (day: DaySummary): string =>
     .map((e) => entryTime(e) + (e.source === 'adjustment' ? '*' : ''))
     .join(' ');
 
+/** O cartão diz o que foi decidido sobre as horas, por quem. */
+function outcomeOf({ status, excused, reviewedBy }: AdjustmentRequest): string {
+  if (status === 'pending') return ' (em análise)';
+  if (excused === null) return '';
+  return ` (${excused ? 'abonada' : 'aceita, com desconto'}${reviewedBy ? ` por ${reviewedBy}` : ''})`;
+}
+
 export const justificationOf = (day: DaySummary): string =>
   day.adjustments
     .filter((a) => a.status !== 'rejected')
-    .map((a) => (a.status === 'pending' ? `${a.reason} (em análise)` : a.reason))
+    .map((a) => a.reason + outcomeOf(a))
     .join('; ');
 
 export interface CardNotes {

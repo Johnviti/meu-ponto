@@ -13,7 +13,7 @@ import { useTimezone } from '@/hooks/use-dashboard';
 import { useQuery } from '@/hooks/use-query';
 import { useSetup } from '@/hooks/use-setup';
 import { formatDate, formatDayMonth, weekdayShort } from '@/lib/dates';
-import { plural } from '@/lib/format';
+import { formatShort, plural } from '@/lib/format';
 import { AbsenceDialog } from './absence-dialog';
 import { PastDaysWarning } from './past-days-warning';
 
@@ -118,7 +118,7 @@ export function CalendarPage() {
             )}
           </Card>
           <Card>
-            <CardTitle>Férias, atestados e folgas</CardTitle>
+            <CardTitle>Férias, atestados, folgas e abonos</CardTitle>
             {personal.length === 0 ? (
               <Empty title={`Nenhuma ausência em ${year}`}>
                 Registre aqui os dias em que alguém não vai trabalhar.
@@ -191,7 +191,9 @@ function List(props: { items: Item[]; today: string; onRemove: (item: Item) => v
                 item.name && item.label,
                 period(item),
                 item.from !== item.to && plural(diffDays(item.from, item.to) + 1, 'dia', 'dias'),
+                item.kind === 'partial' && `abono de ${formatShort(item.minutes ?? 0)}`,
                 !item.name && item.kind === 'day_off' && 'folga geral',
+                !item.name && item.kind === 'compensation' && 'para todos',
               ]
                 .filter(Boolean)
                 .join(' · ')}

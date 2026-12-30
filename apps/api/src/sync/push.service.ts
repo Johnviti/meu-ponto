@@ -245,6 +245,7 @@ const asPending = (request: AdjustmentRequest): AdjustmentRequest => ({
   reviewedBy: null,
   reviewedAt: null,
   reviewNote: null,
+  excused: null,
 });
 
 /** O schema confere só o formato: 2026-02-31T08:00:00 passaria. */

@@ -34,6 +34,7 @@ const REVIEW_FIELDS = [
   'reviewedBy',
   'reviewedAt',
   'reviewNote',
+  'excused',
 ] as const satisfies (keyof AdjustmentRequest)[];
 const REQUEST_FIELDS = [
   'id',
@@ -63,6 +64,14 @@ const SIGNATURE_FIELDS = [
   'timezone',
   'utcOffset',
 ] as const satisfies (keyof ReportSignature)[];
+
+/** O SQLite não tem booleano. */
+type StoredAdjustment = Omit<AdjustmentRequest, 'excused'> & { excused: number | null };
+const toAdjustment = (row: StoredAdjustment): AdjustmentRequest => ({
+  ...row,
+  excused: row.excused === null ? null : row.excused === 1,
+});
+const toInteger = (value: boolean | null) => (value === null ? null : Number(value));
 
 const snake = (field: string) => field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const select = (fields: readonly string[]) => fields.map((f) => `${snake(f)} AS "${f}"`).join(', ');
@@ -275,14 +284,14 @@ export class Store {
   /** Sem as que o servidor recusou: elas nunca chegarão a um gestor nem entram no cartão dele. */
   adjustments(userId: string): AdjustmentRequest[] {
     return this.db
-      .all<AdjustmentRequest>(
+      .all<StoredAdjustment>(
         `SELECT ${select(ADJUSTMENT_FIELDS)} FROM adjustment_requests
          WHERE user_id = ? AND id NOT IN (SELECT id FROM sync_queue WHERE user_id = ? AND status = 'rejected')
          ORDER BY created_at, id`,
         userId,
         userId,
       )
-      .map((r) => ({ ...r }));
+      .map(toAdjustment);
   }
 
   /** Última assinatura gravada do período; uma recusada pelo servidor não vale. */
@@ -383,7 +392,9 @@ export class Store {
         `SELECT ${select(fields)} FROM ${TABLES[kind]} WHERE user_id = ? ORDER BY rowid`,
         userId,
       )
-      .map((row) => ({ ...row }));
+      .map((row) =>
+        kind === 'adjustment_request' ? toAdjustment(row as StoredAdjustment) : { ...row },
+      );
   }
 
   /** Grava só o que falta; devolve quantos voltaram para a fila de envio. */
@@ -477,7 +488,13 @@ export class Store {
       userId,
       item.id,
     );
-    return { kind: item.kind, payload: { ...payload } } as SyncOperation;
+    return {
+      kind: item.kind,
+      payload:
+        item.kind === 'adjustment_request'
+          ? toAdjustment(payload as unknown as StoredAdjustment)
+          : { ...payload },
+    } as SyncOperation;
   }
 
   markSyncing(ids: readonly string[]): void {
@@ -603,18 +620,22 @@ export class Store {
           this.db.get('SELECT 1 FROM adjustment_requests WHERE id = ?', request.id) === undefined &&
           this.insert('adjustment_requests', ADJUSTMENT_FIELDS, request);
         const reviewed = this.db.run(
-          `UPDATE adjustment_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?
-           WHERE id = ? AND user_id = ? AND (status, reviewed_by, reviewed_at, review_note) IS NOT (?, ?, ?, ?)`,
+          `UPDATE adjustment_requests
+           SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, excused = ?
+           WHERE id = ? AND user_id = ?
+             AND (status, reviewed_by, reviewed_at, review_note, excused) IS NOT (?, ?, ?, ?, ?)`,
           request.status,
           request.reviewedBy,
           request.reviewedAt,
           request.reviewNote,
+          toInteger(request.excused),
           request.id,
           userId,
           request.status,
           request.reviewedBy,
           request.reviewedAt,
           request.reviewNote,
+          toInteger(request.excused),
         );
         if (inserted || reviewed) touch(request.workDate);
         const local = this.operation(userId, {

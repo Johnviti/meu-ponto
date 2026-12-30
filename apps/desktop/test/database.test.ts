@@ -90,7 +90,10 @@ describe('migração 002 (anulação)', () => {
 
     const { db } = h.open().store;
     expect(db.get('SELECT * FROM time_entries')).toEqual({ ...before.entry, is_void: 0 });
-    expect(db.get('SELECT * FROM adjustment_requests')).toEqual(before.adjustment);
+    expect(db.get('SELECT * FROM adjustment_requests')).toEqual({
+      ...before.adjustment,
+      excused: null,
+    });
     expect(db.get('SELECT * FROM sync_queue')).toEqual(before.queue);
     expect(() => db.exec('UPDATE time_entries SET is_void = 1')).toThrow('não podem ser alteradas');
     expect(() => db.exec("UPDATE time_entries SET work_date = 'x'")).toThrow(

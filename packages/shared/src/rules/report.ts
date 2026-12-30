@@ -2,6 +2,7 @@ import type { AdjustmentRequest, RemoteConfig, TimeEntry } from '../types/index.
 import { addDays, dateRange, scheduleLabelTime } from './report-helpers.js';
 import { summarizeDay, scheduleFor, type DaySummary, type OccurrenceKind } from './day.js';
 import { periodOf, type Period } from './period.js';
+import { bankDue, type BankDue } from './bank.js';
 
 export interface ReportTotals {
   workedMinutes: number;
@@ -27,6 +28,8 @@ export interface MonthlyReport {
   days: DaySummary[];
   totals: ReportTotals;
   bank: { initialMinutes: number; creditMinutes: number; debitMinutes: number; finalMinutes: number };
+  /** Prazo da folga até o fim do período. Fora do texto assinado. */
+  bankDue: BankDue | null;
 }
 
 export interface ReportInput {
@@ -54,16 +57,23 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const summarize = (date: string) =>
     summarizeDay({
       date, today, trackingStartDate: config.user.trackingStartDate, schedules: config.schedules,
-      exceptions: config.exceptions, entries: byDate.get(date) ?? [], adjustments: input.adjustments,
+      exceptions: config.exceptions, allowances: config.allowances, entries: byDate.get(date) ?? [], adjustments: input.adjustments,
       ...(nowLocal !== undefined && date >= addDays(today, -1) ? { nowLocal } : {}),
     });
 
   let initialMinutes = config.user.openingBankMinutes;
   const lastBefore = addDays(period.start, -1);
   const until = lastBefore < today ? lastBefore : today;
-  for (const date of dateRange(config.user.trackingStartDate, until)) initialMinutes += summarize(date).balanceMinutes;
+  const history = [{ date: config.user.trackingStartDate, minutes: config.user.openingBankMinutes }];
+  for (const date of dateRange(config.user.trackingStartDate, until)) {
+    const { balanceMinutes } = summarize(date);
+    initialMinutes += balanceMinutes;
+    history.push({ date, minutes: balanceMinutes });
+  }
 
   const days = dateRange(period.start, period.end).map(summarize);
+  for (const day of days)
+    if (day.date >= config.user.trackingStartDate) history.push({ date: day.date, minutes: day.balanceMinutes });
   const totals = sumTotals(days);
   const labels = new Set<string>();
   for (const day of days) {
@@ -71,7 +81,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     if (s) labels.add(scheduleLabelTime(s));
   }
   return {
-    period, company: config.company, user: config.user, schedules: [...labels], days, totals,
+    period, company: config.company, user: config.user, schedules: [...labels], days, totals, bankDue: bankDue(history, today),
     bank: {
       initialMinutes, creditMinutes: totals.creditMinutes, debitMinutes: totals.debitMinutes,
       finalMinutes: initialMinutes + totals.creditMinutes + totals.debitMinutes,
@@ -80,7 +90,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
 }
 
 function sumTotals(days: readonly DaySummary[]): ReportTotals {
-  const kinds: OccurrenceKind[] = ['overtime', 'late_entry', 'early_leave', 'irregular_break', 'absence', 'missing_punch', 'missing_break'];
+  const kinds: OccurrenceKind[] = ['overtime', 'late_entry', 'early_leave', 'irregular_break', 'absence', 'compensation', 'missing_punch', 'missing_break'];
   const totals: ReportTotals = {
     workedMinutes: 0, expectedMinutes: 0, creditMinutes: 0, debitMinutes: 0, absences: 0, lateMinutes: 0,
     irregularBreakMinutes: 0, adjustedEntries: 0,
@@ -92,10 +102,12 @@ function sumTotals(days: readonly DaySummary[]): ReportTotals {
     totals.creditMinutes += day.creditMinutes;
     totals.debitMinutes += day.debitMinutes;
     totals.adjustedEntries += day.entries.filter((e) => e.source === 'adjustment').length;
-    const justified = day.adjustments.some((a) => a.status !== 'rejected');
+    // Pedido em análise ainda não justifica nada.
+    const justified = day.adjustments.some((a) => a.status === 'approved');
     for (const kind of new Set(day.occurrences.map((o) => o.kind))) totals.occurrences[kind][justified ? 'justified' : 'unjustified']++;
     for (const o of day.occurrences) {
-      if (o.kind === 'absence') totals.absences++;
+      // Falta abonada por inteiro não conta como ausência.
+      if (o.kind === 'absence' && o.minutes < 0) totals.absences++;
       if (o.kind === 'late_entry') totals.lateMinutes += o.minutes;
       if (o.kind === 'irregular_break') totals.irregularBreakMinutes += o.minutes;
     }
@@ -120,7 +132,11 @@ export function canonicalReportJson(report: MonthlyReport): string {
       date: d.date, status: d.status, schedule: d.scheduleCode, exception: d.exception?.label ?? null,
       entries: d.entries.map((e) => [e.id, e.eventType, e.localDatetime, e.source, d.effectiveEntryIds.includes(e.id), e.isVoid]),
       occurrences: d.occurrences.map((o) => [o.kind, o.minutes]),
-      justifications: d.adjustments.filter((a) => a.status !== 'rejected').map((a) => [a.id, a.kind, a.reason]),
+      // Os campos abaixo só aparecem quando usados: cartões já assinados mantêm o mesmo hash.
+      justifications: d.adjustments
+        .filter((a) => a.status !== 'rejected')
+        .map((a) => [a.id, a.kind, a.reason, ...(a.excused == null ? [] : [a.excused])]),
+      ...(d.allowances.length ? { allowances: d.allowances.map((a) => [a.kind, a.label, a.minutes]) } : {}),
       worked: d.workedMinutes, balance: d.balanceMinutes,
     })),
     bank: report.bank,

@@ -17,8 +17,8 @@ import { entryTime, voidedEntries, type VoidedEntry } from '@/lib/day';
 import { formatHours, formatShort } from '@/lib/format';
 import {
   ADJUSTMENT_KIND_LABELS,
-  ADJUSTMENT_STATUS_LABELS,
-  exceptionLabel,
+  adjustmentStatusLabel,
+  calendarNote,
   STORAGE_LABELS,
 } from '@/lib/labels';
 import { AdjustmentForm } from './adjustment-form';
@@ -61,13 +61,15 @@ export function DayDialog(props: DayDialogProps) {
           <Fact label="Trabalhadas">{formatHours(day.workedMinutes)}</Fact>
           <Fact label="Previstas">{formatHours(day.expectedMinutes)}</Fact>
           <Fact label="Saldo do dia">{formatHours(day.balanceMinutes)}</Fact>
-          {day.exception && <Fact label="Calendário">{exceptionLabel(day.exception)}</Fact>}
+          {calendarNote(day) && <Fact label="Calendário">{calendarNote(day)}</Fact>}
           {day.occurrences.length > 0 && (
             <Fact label="Ocorrências">
               {day.occurrences
                 .map(
                   (o) =>
-                    OCCURRENCE_LABELS[o.kind] + (o.minutes ? ` ${formatShort(o.minutes)}` : ''),
+                    OCCURRENCE_LABELS[o.kind] +
+                    (o.minutes ? ` ${formatShort(o.minutes)}` : '') +
+                    (o.excusedMinutes ? ` (abonado ${formatShort(o.excusedMinutes)})` : ''),
                 )
                 .join(', ')}
             </Fact>
@@ -218,7 +220,7 @@ function RequestRow({ request, target, status }: RequestRowProps) {
     target && `das ${entryTime(target)}`,
     request.requestedLocalDatetime && `para ${timeOf(request.requestedLocalDatetime)}`,
   ].filter(Boolean);
-  const state = ADJUSTMENT_STATUS_LABELS[request.status];
+  const state = adjustmentStatusLabel(request);
   return (
     <li className="py-2 text-[13px]">
       <div className="flex flex-wrap items-center gap-2">

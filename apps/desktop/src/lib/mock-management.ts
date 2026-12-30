@@ -109,7 +109,7 @@ export function createMockManagement(context: Context): Management {
   };
   const holiday = (date: string, label: string): Calendar['items'][number] => ({
     ...{ userId: null, name: null, self: false },
-    ...{ from: date, to: date, kind: 'holiday', label },
+    ...{ from: date, to: date, kind: 'holiday', label, minutes: null },
   });
   let calendar: Calendar['items'] = context.fresh
     ? []
@@ -268,7 +268,7 @@ export function createMockManagement(context: Context): Management {
           periodStart: start,
           periodEnd: end,
           people: inScope(scope).map((m) => {
-            const { totals, bank, days } = reportOf(m, reference);
+            const { totals, bank, days, bankDue } = reportOf(m, reference);
             const marks = effectiveEntries(m.entries.filter((e) => e.workDate === today()));
             const away = m.person.name.startsWith('Sofia');
             const state = journeyState(marks);
@@ -291,6 +291,7 @@ export function createMockManagement(context: Context): Management {
                 bankMinutes: bank.finalMinutes,
                 inconsistentDays: days.filter((d) => d.status === 'inconsistent').length,
                 absences: totals.absences,
+                bankDue,
               },
               pendingAdjustments: m.adjustments.filter((a) => a.status === 'pending').length,
               lastSyncAt: new Date(Date.now() - 9 * 60_000).toISOString(),
@@ -388,6 +389,7 @@ export function createMockManagement(context: Context): Management {
         member.adjustments[index] = {
           ...request,
           status: answer.decision,
+          excused: answer.excused ?? null,
           reviewedBy: me.name,
           reviewedAt,
           reviewNote: answer.note || null,
